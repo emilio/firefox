@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Animations are responsive to inherited values changed by animations on the parent</title>
+<link rel="help" href="https://drafts.csswg.org/web-animations-1/#calculating-computed-keyframes">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="container"><div id="element"></div></div>
+<script>
+const container = document.getElementById("container");
+const element = document.getElementById("element");
+
+function pausedAnimation(target, keyframes, currentTime) {
+  const animation = target.animate(keyframes, 1000);
+  animation.pause();
+  animation.currentTime = currentTime;
+  return animation;
+}
+
+test(t => {
+  const parentAnimation = pausedAnimation(container, { fontSize: ["10px", "30px"] }, 0);
+  t.add_cleanup(() => parentAnimation.cancel());
+  const animation = pausedAnimation(element, { marginLeft: ["0em", "2em"] }, 500);
+  t.add_cleanup(() => animation.cancel());
+  assert_equals(getComputedStyle(element).marginLeft, "10px");
+
+  parentAnimation.currentTime = 500;
+  assert_equals(getComputedStyle(element).marginLeft, "20px");
+
+  parentAnimation.currentTime = 1000 - 1;
+  assert_equals(parseFloat(getComputedStyle(element).marginLeft).toFixed(1), "30.0");
+}, "em-based keyframes are responsive to an animated font-size on the parent");
+
+test(t => {
+  const parentAnimation = pausedAnimation(container, { color: ["rgb(0, 0, 0)", "rgb(200, 0, 0)"] }, 0);
+  t.add_cleanup(() => parentAnimation.cancel());
+  const animation = pausedAnimation(element, { color: ["inherit", "rgb(0, 0, 200)"] }, 500);
+  t.add_cleanup(() => animation.cancel());
+  assert_equals(getComputedStyle(element).color, "rgb(0, 0, 100)");
+
+  parentAnimation.currentTime = 500;
+  assert_equals(getComputedStyle(element).color, "rgb(50, 0, 100)");
+}, "inherit keyframes are responsive to an animated value on the parent");
+
+test(t => {
+  const parentAnimation = pausedAnimation(container, { "--x": ["10px", "30px"] }, 0);
+  t.add_cleanup(() => parentAnimation.cancel());
+  const animation = pausedAnimation(element, { marginLeft: ["0px", "calc(2 * var(--x))"] }, 500);
+  t.add_cleanup(() => animation.cancel());
+  assert_equals(getComputedStyle(element).marginLeft, "10px");
+
+  parentAnimation.currentTime = 999;
+  assert_equals(getComputedStyle(element).marginLeft, "30px");
+}, "var()-based keyframes are responsive to an animated custom property on the parent");
+</script>
