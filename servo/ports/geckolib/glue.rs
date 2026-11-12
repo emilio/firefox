@@ -98,12 +98,12 @@ use style::properties::{
     NonCustomPropertyId, OwnedPropertyDeclarationId, PropertyDeclarationBlock,
     PropertyDeclarationId, PropertyDeclarationIdSet, PropertyFlags, PropertyId, PropertyIdRef,
     ShorthandId, SourcePropertyDeclaration, StyleBuilder,
-    animated_properties::{AnimationValue, AnimationValueMap},
+    animated_properties::{AnimationRevertStyles, AnimationValue, AnimationValueMap},
     parse_one_declaration_into, parse_style_attribute,
 };
 use style::properties_and_values::registry::PropertyRegistration;
 use style::rule_cache::RuleCacheConditions;
-use style::rule_tree::{CascadeLevel, RuleCascadeFlags, StrongRuleNode};
+use style::rule_tree::{CascadeLevel, RuleCascadeFlags, RuleTree, StrongRuleNode};
 use style::selector_parser::PseudoElementCascadeType;
 use style::shared_lock::{
     Locked, SharedRwLock, SharedRwLockReadGuard, StylesheetGuards, ToCssWithGuard,
@@ -1109,6 +1109,70 @@ pub extern "C" fn Servo_StyleSet_GetBaseComputedValuesForElement(
     element: &RawGeckoElement,
     computed_values: &ComputedValues,
     snapshots: *const ServoElementSnapshotTable,
+) -> Strong<ComputedValues> {
+    compute_style_with_rules_removed(
+        raw_style_set,
+        element,
+        computed_values,
+        snapshots,
+        |rule_tree, rules| rule_tree.remove_animation_rules(rules),
+    )
+}
+
+/// Computes the style of the element with only its user-agent and user rules, which is what the
+/// `revert` keyword rolls back to from the animation origin.
+#[unsafe(no_mangle)]
+pub extern "C" fn Servo_StyleSet_GetComputedValuesWithoutAuthorRulesForElement(
+    raw_style_set: &PerDocumentStyleData,
+    element: &RawGeckoElement,
+    computed_values: &ComputedValues,
+    snapshots: *const ServoElementSnapshotTable,
+) -> Strong<ComputedValues> {
+    compute_style_with_rules_removed(
+        raw_style_set,
+        element,
+        computed_values,
+        snapshots,
+        |rule_tree, rules| rule_tree.remove_author_and_animation_rules(rules),
+    )
+}
+
+/// Returns whether the declaration block contains `revert` keywords, and whether it contains
+/// `revert-layer` or `revert-rule` keywords.
+#[unsafe(no_mangle)]
+pub extern "C" fn Servo_DeclarationBlock_GetRevertKeywords(
+    declarations: &LockedDeclarationBlock,
+    revert: &mut bool,
+    revert_layer: &mut bool,
+) {
+    use style::properties::{CustomDeclarationValue, PropertyDeclaration};
+    *revert = false;
+    *revert_layer = false;
+    read_locked_arc(declarations, |decls: &PropertyDeclarationBlock| {
+        for decl in decls.normal_declaration_iter() {
+            let keyword = match *decl {
+                PropertyDeclaration::CSSWideKeyword(ref d) => d.keyword,
+                PropertyDeclaration::Custom(ref d) => match d.value {
+                    CustomDeclarationValue::CSSWideKeyword(k) => k,
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            match keyword {
+                CSSWideKeyword::Revert => *revert = true,
+                CSSWideKeyword::RevertLayer | CSSWideKeyword::RevertRule => *revert_layer = true,
+                CSSWideKeyword::Initial | CSSWideKeyword::Inherit | CSSWideKeyword::Unset => {},
+            }
+        }
+    })
+}
+
+fn compute_style_with_rules_removed(
+    raw_style_set: &PerDocumentStyleData,
+    element: &RawGeckoElement,
+    computed_values: &ComputedValues,
+    snapshots: *const ServoElementSnapshotTable,
+    remove_rules: impl FnOnce(&RuleTree, &StrongRuleNode) -> StrongRuleNode,
 ) -> Strong<ComputedValues> {
     debug_assert!(!snapshots.is_null());
     let computed_values = unsafe { ArcBorrow::from_ref(computed_values) };
@@ -7506,7 +7570,10 @@ fn keyframe_declaration_depends_on_style(decl: &style::properties::PropertyDecla
     }
 }
 
-/// Computes the values of the given keyframes. `depends_on_style` is set to whether the result may
+/// Computes the values of the given keyframes. `revert_style` and `revert_layer_style` are the
+/// styles that the `revert`-like keywords roll back to, see AnimationRevertStyles. They need to be
+/// provided if the keyframes contain those keywords, see
+/// Servo_DeclarationBlock_GetRevertKeywords. `depends_on_style` is set to whether the result may
 /// change if the style of the element or its environment changes, other than the effective zoom
 /// (which callers need to check separately) and global style changes (which are handled via
 /// ForGlobalStyleChanges traversals).
@@ -7517,6 +7584,8 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
     pseudo_type: PseudoStyleType,
     style: &ComputedValues,
     raw_data: &PerDocumentStyleData,
+    revert_style: Option<&ComputedValues>,
+    revert_layer_style: Option<&ComputedValues>,
     computed_keyframes: &mut nsTArray<structs::ComputedKeyframeValues>,
     depends_on_style: &mut bool,
 ) {
@@ -7657,7 +7726,15 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
             {
                 *depends_on_style = true;
             }
-            let iter = guard.to_animation_value_iter(&mut context, style, &default_values);
+            let iter = guard.to_animation_value_iter(
+                &mut context,
+                style,
+                &default_values,
+                AnimationRevertStyles {
+                    revert: revert_style,
+                    revert_layer: revert_layer_style,
+                },
+            );
 
             for value in iter {
                 maybe_append_animation_value(value.id(), Some(value.clone()));
@@ -7715,7 +7792,12 @@ pub extern "C" fn Servo_GetAnimationValues(
     let guard = global_style_data.shared_lock.read();
 
     let guard = declarations.read_with(&guard);
-    let iter = guard.to_animation_value_iter(&mut context, style, &default_values);
+    let iter = guard.to_animation_value_iter(
+        &mut context,
+        style,
+        &default_values,
+        AnimationRevertStyles::default(),
+    );
     animation_values.extend(iter.map(|v| structs::RefPtr::from_arc(Arc::new(v))));
 }
 
@@ -7774,6 +7856,7 @@ pub extern "C" fn Servo_AnimationValue_Compute(
                 &mut context,
                 style,
                 default_values,
+                &AnimationRevertStyles::default(),
                 &mut AttributeTracker::new(&element),
             );
             animation.map_or(Strong::null(), |value| Arc::new(value).into())

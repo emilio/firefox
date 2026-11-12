@@ -105,7 +105,9 @@ KeyframeEffect::KeyframeEffect(Document* aDocument,
       mKeyframes(aOther.mKeyframes.Clone()),
       mKeyframeOffsetsHasRangeOffset(aOther.mKeyframeOffsetsHasRangeOffset),
       mProperties(aOther.mProperties.Clone()),
-      mBaseValues(aOther.mBaseValues.Clone()) {}
+      mBaseValues(aOther.mBaseValues.Clone()),
+      mKeyframesUseRevert(aOther.mKeyframesUseRevert),
+      mKeyframesUseRevertLayer(aOther.mKeyframesUseRevertLayer) {}
 
 JSObject* KeyframeEffect::WrapObject(JSContext* aCx,
                                      JS::Handle<JSObject*> aGivenProto) {
@@ -262,6 +264,7 @@ void KeyframeEffect::SetKeyframes(nsTArray<Keyframe>&& aKeyframes,
 
   mKeyframes = std::move(aKeyframes);
   InvalidateStyleDependency();
+  UpdateRevertKeywords();
   mKeyframeOffsetsHasRangeOffset = KeyframeUtils::ComputeMissingKeyframeOffsets(
       mKeyframes, aTimeline, aRange);
 
@@ -306,6 +309,25 @@ void KeyframeEffect::ReplaceTransitionStartValue(AnimationValue&& aStartValue) {
       Servo_AnimationValue_Uncompute(aStartValue.mServo).Consume();
   mProperties[0].mSegments[0].mFromValue = std::move(aStartValue);
   InvalidateStyleDependency();
+  UpdateRevertKeywords();
+}
+
+void KeyframeEffect::UpdateRevertKeywords() {
+  mKeyframesUseRevert = false;
+  mKeyframesUseRevertLayer = false;
+  for (const Keyframe& keyframe : mKeyframes) {
+    for (const PropertyValuePair& pair : keyframe.mPropertyValues) {
+      if (!pair.mServoDeclarationBlock) {
+        continue;
+      }
+      bool revert = false;
+      bool revertLayer = false;
+      Servo_DeclarationBlock_GetRevertKeywords(pair.mServoDeclarationBlock,
+                                               &revert, &revertLayer);
+      mKeyframesUseRevert |= revert;
+      mKeyframesUseRevertLayer |= revertLayer;
+    }
+  }
 }
 
 static bool IsEffectiveProperty(const EffectSet& aEffects,
@@ -506,9 +528,10 @@ bool KeyframeEffect::PropertiesNeedUpdate(const ComputedStyle& aStyle) const {
   if (!mPropertiesDependOnStyle) {
     return false;
   }
-  // The base values are computed from the base style, which can't be computed
-  // from here.
-  if (!mBaseValues.IsEmpty() || !mTarget) {
+  // The base values and the styles that the revert-like keywords roll back to
+  // can't be computed from here.
+  if (!mBaseValues.IsEmpty() || !mTarget || mKeyframesUseRevert ||
+      mKeyframesUseRevertLayer) {
     return true;
   }
   nsTArray<Keyframe> computedKeyframes;
@@ -519,7 +542,8 @@ bool KeyframeEffect::PropertiesNeedUpdate(const ComputedStyle& aStyle) const {
       KeyframeUtils::GetAnimationPropertiesFromKeyframes(
           keyframes, mTarget.mElement, mTarget.mPseudoRequest, &aStyle,
           mEffectOptions.mComposite,
-          mAnimation ? mAnimation->GetTimeline() : nullptr, dependsOnStyle);
+          mAnimation ? mAnimation->GetTimeline() : nullptr,
+          KeyframeRevertStyles(), dependsOnStyle);
   // Note that if the properties didn't change, whether we need base values
   // didn't change either.
   return properties != mProperties;
@@ -941,9 +965,30 @@ nsTArray<AnimationProperty> KeyframeEffect::BuildProperties(
                                             ? computedKeyframes
                                             : keyframesCopy;
 
+  RefPtr<const ComputedStyle> revertStyle;
+  RefPtr<const ComputedStyle> revertLayerStyle;
+  if (mKeyframesUseRevert || mKeyframesUseRevertLayer) {
+    Element* animatingElement =
+        mTarget.mElement->GetPseudoElement(mTarget.mPseudoRequest);
+    nsPresContext* presContext =
+        nsContentUtils::GetContextForContent(mTarget.mElement);
+    if (animatingElement && presContext) {
+      ServoStyleSet* styleSet = presContext->StyleSet();
+      if (mKeyframesUseRevert) {
+        revertStyle = styleSet->GetStyleWithoutAuthorRulesForElement(
+            animatingElement, aStyle);
+      }
+      if (mKeyframesUseRevertLayer) {
+        revertLayerStyle =
+            styleSet->GetBaseContextForElement(animatingElement, aStyle);
+      }
+    }
+  }
+
   result = KeyframeUtils::GetAnimationPropertiesFromKeyframes(
       keyframes, mTarget.mElement, mTarget.mPseudoRequest, aStyle,
-      mEffectOptions.mComposite, aTimeline, aDependsOnStyle);
+      mEffectOptions.mComposite, aTimeline,
+      {revertStyle.get(), revertLayerStyle.get()}, aDependsOnStyle);
 
 #ifdef DEBUG
   MOZ_ASSERT(SpecifiedKeyframeArraysAreEqual(mKeyframes, keyframesCopy),

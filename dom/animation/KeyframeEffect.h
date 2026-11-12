@@ -419,6 +419,8 @@ class KeyframeEffect : public AnimationEffect {
   // Needs to be called whenever the inputs to BuildProperties (other than the
   // style) change, since mProperties may not be up-to-date anymore.
   void InvalidateStyleDependency() { mPropertiesDependOnStyle = true; }
+  // Updates mKeyframesUseRevert and mKeyframesUseRevertLayer from mKeyframes.
+  void UpdateRevertKeywords();
 
   // Helper for SetTarget() and SetPseudoElement().
   void UpdateTarget(Element* aElement,
@@ -499,8 +501,12 @@ class KeyframeEffect : public AnimationEffect {
       nsRefPtrHashtable<nsGenericHashKey<CSSPropertyId>, StyleAnimationValue>;
   BaseValuesHashmap mBaseValues;
 
-  // See PropertiesMayDependOnStyle.
+  // See PropertiesNeedUpdate.
   bool mPropertiesDependOnStyle = true;
+  // Whether mKeyframes contain the revert keyword, or the revert-layer or
+  // revert-rule keywords, respectively.
+  bool mKeyframesUseRevert = false;
+  bool mKeyframesUseRevertLayer = false;
 
  private:
   // The cumulative changes of all the animation segments.

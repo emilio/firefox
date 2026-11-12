@@ -59,6 +59,7 @@ class FontPaletteValueSet;
 }  // namespace gfx
 class StyleSheet;
 struct Keyframe;
+struct KeyframeRevertStyles;
 class ServoElementSnapshotTable;
 class ComputedStyle;
 class ServoStyleRuleMap;
@@ -388,7 +389,7 @@ class ServoStyleSet {
   nsTArray<ComputedKeyframeValues> GetComputedKeyframeValuesFor(
       const nsTArray<Keyframe>& aKeyframes, dom::Element* aElement,
       const PseudoStyleRequest& aPseudoRequest, const ComputedStyle* aStyle,
-      bool& aDependsOnStyle);
+      const KeyframeRevertStyles& aRevertStyles, bool& aDependsOnStyle);
 
   void GetAnimationValues(
       StyleLockedDeclarationBlock* aDeclarations, dom::Element* aElement,
@@ -408,6 +409,10 @@ class ServoStyleSet {
   already_AddRefed<gfx::FontPaletteValueSet> BuildFontPaletteValueSet();
 
   already_AddRefed<ComputedStyle> GetBaseContextForElement(
+      dom::Element* aElement, const ComputedStyle* aStyle);
+
+  // Returns the style of the element with only its user-agent and user rules.
+  already_AddRefed<ComputedStyle> GetStyleWithoutAuthorRulesForElement(
       dom::Element* aElement, const ComputedStyle* aStyle);
 
   /**

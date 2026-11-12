@@ -40,6 +40,15 @@ namespace mozilla {
 // computed values.
 using ComputedKeyframeValues = nsTArray<PropertyStyleAnimationValuePair>;
 
+// The styles that the revert-like keywords in keyframes roll back to, see
+// AnimationRevertStyles. If null, they behave like unset.
+struct KeyframeRevertStyles {
+  // The style without author rules, for revert.
+  const ComputedStyle* mRevert = nullptr;
+  // The style without animation rules, for revert-layer and revert-rule.
+  const ComputedStyle* mRevertLayer = nullptr;
+};
+
 /**
  * Utility methods for processing keyframes.
  */
@@ -111,6 +120,7 @@ class KeyframeUtils {
    *   For any keyframes in |aKeyframes| that do not specify a composite
    *   operation, this value will be used.
    * @param aTimeline The associated timeline.
+   * @param aRevertStyles The styles the revert-like keywords roll back to.
    * @param aDependsOnStyle Set to whether the result may change if |aStyle|
    *   changes, see Servo_GetComputedKeyframeValues.
    * @return The set of animation properties. If an error occurs, the returned
@@ -120,7 +130,8 @@ class KeyframeUtils {
       const nsTArray<Keyframe>& aKeyframes, dom::Element* aElement,
       const PseudoStyleRequest& aPseudoRequest, const ComputedStyle* aStyle,
       dom::CompositeOperation aEffectComposite,
-      const dom::AnimationTimeline* aTimeline, bool& aDependsOnStyle);
+      const dom::AnimationTimeline* aTimeline,
+      const KeyframeRevertStyles& aRevertStyles, bool& aDependsOnStyle);
 
   /**
    * Check if the property or, for shorthands, one or more of

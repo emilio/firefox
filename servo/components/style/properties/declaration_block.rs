@@ -21,7 +21,7 @@ use crate::error_reporting::{ContextualParseError, ParseErrorReporter};
 use crate::parser::ParserContext;
 use crate::properties::{
     StyleBuilder,
-    animated_properties::{AnimationValue, AnimationValueMap},
+    animated_properties::{AnimationRevertStyles, AnimationValue, AnimationValueMap},
 };
 use crate::rule_cache::RuleCacheConditions;
 use crate::rule_tree::RuleCascadeFlags;
@@ -347,6 +347,7 @@ pub struct AnimationValueIterator<'a, 'cx, 'cx_a: 'cx> {
     context: &'cx mut Context<'cx_a>,
     style: &'a ComputedValues,
     default_values: &'a ComputedValues,
+    revert_styles: AnimationRevertStyles<'a>,
 }
 
 impl<'a, 'cx, 'cx_a: 'cx> AnimationValueIterator<'a, 'cx, 'cx_a> {
@@ -355,12 +356,14 @@ impl<'a, 'cx, 'cx_a: 'cx> AnimationValueIterator<'a, 'cx, 'cx_a> {
         context: &'cx mut Context<'cx_a>,
         style: &'a ComputedValues,
         default_values: &'a ComputedValues,
+        revert_styles: AnimationRevertStyles<'a>,
     ) -> AnimationValueIterator<'a, 'cx, 'cx_a> {
         AnimationValueIterator {
             iter: declarations.declaration_importance_iter(),
             context,
             style,
             default_values,
+            revert_styles,
         }
     }
 }
@@ -381,6 +384,7 @@ impl<'a, 'cx, 'cx_a: 'cx> Iterator for AnimationValueIterator<'a, 'cx, 'cx_a> {
                 self.context,
                 self.style,
                 self.default_values,
+                &self.revert_styles,
                 // TODO (descalante): should be able to get an attr from an animated element
                 &mut AttributeTracker::new_dummy(),
             );
@@ -469,8 +473,9 @@ impl PropertyDeclarationBlock {
         context: &'cx mut Context<'cx_a>,
         style: &'a ComputedValues,
         default_values: &'a ComputedValues,
+        revert_styles: AnimationRevertStyles<'a>,
     ) -> AnimationValueIterator<'a, 'cx, 'cx_a> {
-        AnimationValueIterator::new(self, context, style, default_values)
+        AnimationValueIterator::new(self, context, style, default_values, revert_styles)
     }
 
     /// Returns whether this block contains any declaration with `!important`.
