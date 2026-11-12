@@ -270,6 +270,10 @@ class KeyframeEffect : public AnimationEffect {
   // If it is nullptr, we use the timeline from |mAnimation|.
   void UpdateProperties(const ComputedStyle* aStyle,
                         const AnimationTimeline* aTimeline = nullptr);
+  // Like above, but with properties precomputed by PropertiesNeedUpdate.
+  void UpdateProperties(const ComputedStyle* aStyle,
+                        nsTArray<AnimationProperty>&& aProperties,
+                        bool aDependsOnStyle);
 
   // Update various bits of state related to running ComposeStyle().
   // We need to update this outside ComposeStyle() because we should avoid
@@ -352,10 +356,15 @@ class KeyframeEffect : public AnimationEffect {
   // Whether mProperties or mBaseValues may change if they were rebuilt with
   // aStyle as the new style of the target, assuming that its effective zoom
   // didn't change, and that there were no global style changes (which are
-  // handled by ForGlobalStyleChanges traversals).
+  // handled by ForGlobalStyleChanges traversals). If they do and the new
+  // properties could be computed, they're returned in aNewProperties, along
+  // with whether they depend on the style, so that they can be passed to
+  // UpdateProperties later.
   //
   // This is called from style worker threads, so it can't mutate any state.
-  bool PropertiesNeedUpdate(const ComputedStyle& aStyle) const;
+  bool PropertiesNeedUpdate(const ComputedStyle& aStyle,
+                            Maybe<nsTArray<AnimationProperty>>& aNewProperties,
+                            bool& aDependsOnStyle) const;
 
   enum class MatchForCompositor {
     // This animation matches and should run on the compositor if possible.
@@ -412,6 +421,11 @@ class KeyframeEffect : public AnimationEffect {
   nsTArray<AnimationProperty> BuildProperties(
       const ComputedStyle* aStyle, const AnimationTimeline* aTimeline,
       bool& aDependsOnStyle);
+
+  void SetProperties(const ComputedStyle* aStyle,
+                     const AnimationTimeline* aTimeline,
+                     nsTArray<AnimationProperty>&& aProperties,
+                     bool aDependsOnStyle);
 
   // Records whether mProperties and mBaseValues may depend on the style they
   // were computed with, see PropertiesMayDependOnStyle.

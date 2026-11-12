@@ -446,7 +446,21 @@ void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
       aTimeline ? aTimeline
                 : (mAnimation ? mAnimation->GetTimeline() : nullptr),
       dependsOnStyle);
+  SetProperties(aStyle, aTimeline, std::move(properties), dependsOnStyle);
+}
 
+void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
+                                      nsTArray<AnimationProperty>&& aProperties,
+                                      bool aDependsOnStyle) {
+  MOZ_ASSERT(aStyle);
+  SetProperties(aStyle, nullptr, std::move(aProperties), aDependsOnStyle);
+}
+
+void KeyframeEffect::SetProperties(const ComputedStyle* aStyle,
+                                   const AnimationTimeline* aTimeline,
+                                   nsTArray<AnimationProperty>&& aProperties,
+                                   bool aDependsOnStyle) {
+  nsTArray<AnimationProperty> properties = std::move(aProperties);
   bool propertiesChanged = mProperties != properties;
 
   // We need to update base styles even if any properties are not changed at all
@@ -454,7 +468,7 @@ void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
   bool baseStylesChanged = false;
   EnsureBaseStyles(aStyle, properties, aTimeline,
                    !propertiesChanged ? &baseStylesChanged : nullptr);
-  RecordStyleDependency(dependsOnStyle);
+  RecordStyleDependency(aDependsOnStyle);
 
   if (!propertiesChanged) {
     if (baseStylesChanged) {
@@ -502,7 +516,10 @@ void KeyframeEffect::UpdateBaseStyle(const ComputedStyle* aStyle) {
   }
 }
 
-bool KeyframeEffect::PropertiesNeedUpdate(const ComputedStyle& aStyle) const {
+bool KeyframeEffect::PropertiesNeedUpdate(
+    const ComputedStyle& aStyle,
+    Maybe<nsTArray<AnimationProperty>>& aNewProperties,
+    bool& aDependsOnStyle) const {
   if (!mPropertiesDependOnStyle) {
     return false;
   }
@@ -514,15 +531,18 @@ bool KeyframeEffect::PropertiesNeedUpdate(const ComputedStyle& aStyle) const {
   nsTArray<Keyframe> computedKeyframes;
   const nsTArray<Keyframe>& keyframes =
       GetComputedKeyframes(computedKeyframes) ? computedKeyframes : mKeyframes;
-  bool dependsOnStyle = true;
-  const nsTArray<AnimationProperty> properties =
+  nsTArray<AnimationProperty> properties =
       KeyframeUtils::GetAnimationPropertiesFromKeyframes(
           keyframes, mTarget.mElement, mTarget.mPseudoRequest, &aStyle,
           mEffectOptions.mComposite,
-          mAnimation ? mAnimation->GetTimeline() : nullptr, dependsOnStyle);
+          mAnimation ? mAnimation->GetTimeline() : nullptr, aDependsOnStyle);
   // Note that if the properties didn't change, whether we need base values
   // didn't change either.
-  return properties != mProperties;
+  if (properties == mProperties) {
+    return false;
+  }
+  aNewProperties.emplace(std::move(properties));
+  return true;
 }
 
 void KeyframeEffect::RecordStyleDependency(bool aPropertiesDependOnStyle) {

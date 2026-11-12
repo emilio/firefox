@@ -13,6 +13,8 @@ use crate::context::UpdateAnimationsTasks;
 use crate::context::{SharedStyleContext, TreeCountingCaches};
 use crate::data::{ElementData, ElementDataMut, ElementDataRef, ElementDataWrapper};
 use crate::device::Device;
+#[cfg(feature = "gecko")]
+use crate::gecko::wrapper::PrecomputedEffectProperties;
 use crate::properties::{AnimationDeclarations, ComputedValues, PropertyDeclarationBlock};
 use crate::selector_map::PrecomputedHashMap;
 use crate::selector_parser::{AttrValue, Lang, PseudoElement, RestyleDamage, SelectorImpl};
@@ -741,6 +743,7 @@ pub trait TElement:
         &self,
         before_change_style: Option<Arc<ComputedValues>>,
         tasks: UpdateAnimationsTasks,
+        precomputed_effect_properties: Option<PrecomputedEffectProperties>,
     );
 
     /// Returns true if the element has relevant animations. Relevant
@@ -748,10 +751,13 @@ pub trait TElement:
     /// or are scheduled to do so in the future.
     fn has_animations(&self, context: &SharedStyleContext) -> bool;
 
-    /// Returns whether the computed properties of the animation effects of this element would change
-    /// with the given new style, assuming its effective zoom didn't change.
+    /// Returns the animation effects of this element whose computed properties would change with
+    /// the given new style (assuming its effective zoom didn't change), if any.
     #[cfg(feature = "gecko")]
-    fn animation_effect_properties_need_update(&self, new_style: &ComputedValues) -> bool;
+    fn animation_effect_properties_need_update(
+        &self,
+        new_style: &ComputedValues,
+    ) -> Option<PrecomputedEffectProperties>;
 
     /// Returns true if the element has a CSS animation. The `context` and `pseudo_element`
     /// arguments are only used by Servo, since it stores animations globally and pseudo-elements

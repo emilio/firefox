@@ -39,6 +39,7 @@ EXPORTS.mozilla += [
     "KeyframeEffectParams.h",
     "KeyframeUtils.h",
     "PostRestyleMode.h",
+    "PrecomputedEffectProperties.h",
     "PseudoElementHashEntry.h",
     "TimingParams.h",
 ]

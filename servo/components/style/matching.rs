@@ -457,8 +457,11 @@ trait PrivateMatchMethods: TElement {
             tasks.insert(UpdateAnimationsTasks::CSS_TRANSITIONS);
         }
 
+        let mut precomputed_effect_properties = None;
         if self.has_animations(context.shared) {
             let new_style = new_styles.primary_style();
+            // If we don't need to update the effect properties for other reasons, we check whether
+            // they changed here, and pass the new ones along to the main thread.
             let needs_effect_properties_update = !tasks.is_empty()
                 || context
                     .shared
@@ -473,7 +476,11 @@ trait PrivateMatchMethods: TElement {
                                 .flags
                                 .intersects(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE)
                 })
-                || self.animation_effect_properties_need_update(new_style);
+                || {
+                    precomputed_effect_properties =
+                        self.animation_effect_properties_need_update(new_style);
+                    precomputed_effect_properties.is_some()
+                };
             if needs_effect_properties_update {
                 tasks.insert(UpdateAnimationsTasks::EFFECT_PROPERTIES);
             }
@@ -503,6 +510,7 @@ trait PrivateMatchMethods: TElement {
                 *self,
                 transitions_before_change_style,
                 tasks,
+                precomputed_effect_properties,
             );
             context.thread_local.tasks.push(task);
         }

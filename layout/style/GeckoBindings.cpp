@@ -24,6 +24,7 @@
 #include "mozilla/Keyframe.h"
 #include "mozilla/LookAndFeel.h"
 #include "mozilla/Mutex.h"
+#include "mozilla/PrecomputedEffectProperties.h"
 #include "mozilla/Preferences.h"
 #include "mozilla/ReflowInput.h"
 #include "mozilla/RestyleManager.h"
@@ -489,12 +490,14 @@ bool Gecko_StyleViewTimelinesEquals(
   return *aA == *aB;
 }
 
-void Gecko_UpdateAnimations(const Element* aElement,
-                            const ComputedStyle* aOldComputedData,
-                            const ComputedStyle* aComputedData,
-                            UpdateAnimationsTasks aTasks) {
+void Gecko_UpdateAnimations(
+    const Element* aElement, const ComputedStyle* aOldComputedData,
+    const ComputedStyle* aComputedData, UpdateAnimationsTasks aTasks,
+    PrecomputedEffectProperties* aPrecomputedEffectProperties) {
   MOZ_ASSERT(NS_IsMainThread());
   MOZ_ASSERT(aElement);
+  UniquePtr<PrecomputedEffectProperties> precomputedEffectProperties(
+      aPrecomputedEffectProperties);
 
   if (!aElement->IsInComposedDoc()) {
     return;
@@ -560,7 +563,8 @@ void Gecko_UpdateAnimations(const Element* aElement,
 
   if (aTasks & UpdateAnimationsTasks::EffectProperties) {
     presContext->EffectCompositor()->UpdateEffectProperties(
-        aComputedData, const_cast<Element*>(element), pseudoRequest);
+        aComputedData, const_cast<Element*>(element), pseudoRequest,
+        precomputedEffectProperties.get());
   }
 
   if (aTasks & UpdateAnimationsTasks::CascadeResults) {
@@ -608,20 +612,33 @@ bool Gecko_ElementHasAnimations(const Element* aElement) {
   return !!EffectSet::Get(element, pseudo);
 }
 
-bool Gecko_AnimationEffectPropertiesNeedUpdate(const Element* aElement,
-                                               const ComputedStyle* aNewStyle) {
+PrecomputedEffectProperties* Gecko_AnimationEffectPropertiesNeedUpdate(
+    const Element* aElement, const ComputedStyle* aNewStyle) {
   MOZ_ASSERT(aNewStyle);
   const auto [element, pseudo] = AnimationUtils::GetElementPseudoPair(aElement);
   EffectSet* effectSet = EffectSet::Get(element, pseudo);
   if (!effectSet) {
-    return false;
+    return nullptr;
   }
+  UniquePtr<PrecomputedEffectProperties> result;
   for (const KeyframeEffect* effect : *effectSet) {
-    if (effect->PropertiesNeedUpdate(*aNewStyle)) {
-      return true;
+    Maybe<nsTArray<AnimationProperty>> properties;
+    bool dependsOnStyle = true;
+    if (!effect->PropertiesNeedUpdate(*aNewStyle, properties, dependsOnStyle)) {
+      continue;
     }
+    if (!result) {
+      result = std::make_unique<PrecomputedEffectProperties>();
+    }
+    result->mEntries.AppendElement(PrecomputedEffectProperties::Entry{
+        effect, std::move(properties), dependsOnStyle});
   }
-  return false;
+  return result.release();
+}
+
+void Gecko_DestroyPrecomputedEffectProperties(
+    PrecomputedEffectProperties* aProperties) {
+  delete aProperties;
 }
 
 bool Gecko_ElementHasCSSAnimations(const Element* aElement) {

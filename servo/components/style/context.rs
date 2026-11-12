@@ -13,6 +13,8 @@ use crate::data::{EagerPseudoStyles, ElementData, ElementDataWrapper};
 use crate::derives::*;
 use crate::dom::{ElementContext, SendElement, TElement};
 #[cfg(feature = "gecko")]
+use crate::gecko::wrapper::PrecomputedEffectProperties;
+#[cfg(feature = "gecko")]
 use crate::gecko_bindings::structs;
 use crate::parallel::{STACK_SAFETY_MARGIN_KB, STYLE_THREAD_STACK_SIZE_KB};
 use crate::properties::ComputedValues;
@@ -456,6 +458,8 @@ pub enum SequentialTask<E: TElement> {
         before_change_style: Option<Arc<ComputedValues>>,
         /// The tasks which are performed in this SequentialTask.
         tasks: UpdateAnimationsTasks,
+        /// The effect properties computed during the traversal, if any.
+        precomputed_effect_properties: Option<PrecomputedEffectProperties>,
     },
 }
 
@@ -471,8 +475,9 @@ impl<E: TElement> SequentialTask<E> {
                 el,
                 before_change_style,
                 tasks,
+                precomputed_effect_properties,
             } => {
-                el.update_animations(before_change_style, tasks);
+                el.update_animations(before_change_style, tasks, precomputed_effect_properties);
             },
         }
     }
@@ -484,12 +489,14 @@ impl<E: TElement> SequentialTask<E> {
         el: E,
         before_change_style: Option<Arc<ComputedValues>>,
         tasks: UpdateAnimationsTasks,
+        precomputed_effect_properties: Option<PrecomputedEffectProperties>,
     ) -> Self {
         use self::SequentialTask::*;
         UpdateAnimations {
             el: unsafe { SendElement::new(el) },
             before_change_style,
             tasks,
+            precomputed_effect_properties,
         }
     }
 }

@@ -36,6 +36,7 @@ enum class PointerCapabilities : uint8_t;
 enum class UpdateAnimationsTasks : uint8_t;
 enum class StyleColorGamut : uint8_t;
 struct Keyframe;
+struct PrecomputedEffectProperties;
 struct StyleStylesheetContents;
 
 namespace css {
@@ -225,10 +226,13 @@ bool Gecko_StyleViewTimelinesEquals(
     const nsStyleAutoArray<mozilla::StyleViewTimeline>*,
     const nsStyleAutoArray<mozilla::StyleViewTimeline>*);
 
-void Gecko_UpdateAnimations(const mozilla::dom::Element* aElementOrPseudo,
-                            const mozilla::ComputedStyle* aOldComputedValues,
-                            const mozilla::ComputedStyle* aComputedValues,
-                            mozilla::UpdateAnimationsTasks aTasks);
+// Takes ownership of aPrecomputedEffectProperties, if non-null.
+void Gecko_UpdateAnimations(
+    const mozilla::dom::Element* aElementOrPseudo,
+    const mozilla::ComputedStyle* aOldComputedValues,
+    const mozilla::ComputedStyle* aComputedValues,
+    mozilla::UpdateAnimationsTasks aTasks,
+    mozilla::PrecomputedEffectProperties* aPrecomputedEffectProperties);
 
 // Runs the named timeline lookups that Gecko_UpdateAnimations() deferred.
 // Called by the traversal of aRoot's subtree once its sequential tasks have
@@ -238,11 +242,15 @@ void Gecko_FlushPendingNamedTimelineUpdates(const mozilla::dom::Element* aRoot);
 size_t Gecko_GetAnimationEffectCount(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasAnimations(const mozilla::dom::Element* aElementOrPseudo);
-// Whether the effect properties of any of the animations of the element would
-// change with its new style, see KeyframeEffect::PropertiesNeedUpdate.
-bool Gecko_AnimationEffectPropertiesNeedUpdate(
+// Returns the effects of the element whose properties would change with its new
+// style (see KeyframeEffect::PropertiesNeedUpdate), or null if there are none.
+// The result must be passed to Gecko_UpdateAnimations or
+// Gecko_DestroyPrecomputedEffectProperties.
+mozilla::PrecomputedEffectProperties* Gecko_AnimationEffectPropertiesNeedUpdate(
     const mozilla::dom::Element* aElementOrPseudo,
     const mozilla::ComputedStyle* aNewStyle);
+void Gecko_DestroyPrecomputedEffectProperties(
+    mozilla::PrecomputedEffectProperties*);
 bool Gecko_ElementHasCSSAnimations(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasCSSTransitions(

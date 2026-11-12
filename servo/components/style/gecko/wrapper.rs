@@ -740,6 +740,29 @@ impl<'a> Iterator for GeckoChildrenIterator<'a> {
     }
 }
 
+/// The effects of an element whose properties need to be updated, computed from a style worker
+/// thread so that the main thread doesn't need to compute them again. See
+/// Gecko_AnimationEffectPropertiesNeedUpdate.
+pub struct PrecomputedEffectProperties(ptr::NonNull<structs::PrecomputedEffectProperties>);
+
+// This is only created during the traversal, and then consumed by the sequential task of the
+// element on the main thread.
+unsafe impl Send for PrecomputedEffectProperties {}
+
+impl PrecomputedEffectProperties {
+    fn into_raw(self) -> *mut structs::PrecomputedEffectProperties {
+        let ptr = self.0.as_ptr();
+        std::mem::forget(self);
+        ptr
+    }
+}
+
+impl Drop for PrecomputedEffectProperties {
+    fn drop(&mut self) {
+        unsafe { bindings::Gecko_DestroyPrecomputedEffectProperties(self.0.as_ptr()) }
+    }
+}
+
 /// A simple wrapper over a non-null Gecko `Element` pointer.
 #[derive(Clone, Copy)]
 pub struct GeckoElement<'le>(pub &'le RawGeckoElement);
@@ -1589,6 +1612,7 @@ impl<'le> TElement for GeckoElement<'le> {
         &self,
         before_change_style: Option<Arc<ComputedValues>>,
         tasks: UpdateAnimationsTasks,
+        precomputed_effect_properties: Option<PrecomputedEffectProperties>,
     ) {
         // We have to update animations even if the element has no computed
         // style since it means the element is in a display:none subtree, we
@@ -1607,6 +1631,7 @@ impl<'le> TElement for GeckoElement<'le> {
                 before_change_values,
                 computed_values_opt,
                 tasks.bits(),
+                precomputed_effect_properties.map_or(ptr::null_mut(), |p| p.into_raw()),
             );
         }
     }
@@ -1616,13 +1641,17 @@ impl<'le> TElement for GeckoElement<'le> {
         self.has_any_animation()
     }
 
-    fn animation_effect_properties_need_update(&self, new_style: &ComputedValues) -> bool {
-        unsafe {
+    fn animation_effect_properties_need_update(
+        &self,
+        new_style: &ComputedValues,
+    ) -> Option<PrecomputedEffectProperties> {
+        let properties = unsafe {
             bindings::Gecko_AnimationEffectPropertiesNeedUpdate(
                 self.0,
                 new_style.as_gecko_computed_style(),
             )
-        }
+        };
+        ptr::NonNull::new(properties).map(PrecomputedEffectProperties)
     }
 
     fn has_css_animations(&self, _: &SharedStyleContext, _: Option<PseudoElement>) -> bool {

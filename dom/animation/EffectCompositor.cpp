@@ -12,6 +12,7 @@
 #include "mozilla/ComputedStyleInlines.h"
 #include "mozilla/EffectSet.h"
 #include "mozilla/LayerAnimationInfo.h"
+#include "mozilla/PrecomputedEffectProperties.h"
 #include "mozilla/PresShell.h"
 #include "mozilla/PresShellInlines.h"
 #include "mozilla/RestyleManager.h"
@@ -299,14 +300,30 @@ void EffectCompositor::PostRestyleForThrottledAnimations() {
 
 void EffectCompositor::UpdateEffectProperties(
     const ComputedStyle* aStyle, Element* aElement,
-    const PseudoStyleRequest& aPseudoRequest) {
+    const PseudoStyleRequest& aPseudoRequest,
+    PrecomputedEffectProperties* aPrecomputed) {
   EffectSet* effectSet = EffectSet::Get(aElement, aPseudoRequest);
   if (!effectSet) {
     return;
   }
 
   for (KeyframeEffect* effect : *effectSet) {
-    effect->UpdateProperties(aStyle);
+    if (!aPrecomputed) {
+      effect->UpdateProperties(aStyle);
+      continue;
+    }
+    for (PrecomputedEffectProperties::Entry& entry : aPrecomputed->mEntries) {
+      if (entry.mEffect != effect) {
+        continue;
+      }
+      if (entry.mProperties) {
+        effect->UpdateProperties(aStyle, entry.mProperties.extract(),
+                                 entry.mDependsOnStyle);
+      } else {
+        effect->UpdateProperties(aStyle);
+      }
+      break;
+    }
   }
 }
 

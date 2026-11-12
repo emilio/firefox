@@ -35,6 +35,7 @@ struct StyleAnimationValue;
 struct StyleAnimationValueMap;
 struct AnimationProperty;
 struct NonOwningAnimationTarget;
+struct PrecomputedEffectProperties;
 
 namespace dom {
 class Animation;
@@ -110,9 +111,12 @@ class EffectCompositor {
   // have changed so that any context-sensitive values stored within
   // animation effects (e.g. em-based endpoints used in keyframe effects)
   // can be re-resolved to computed values.
+  //
+  // If aPrecomputed is non-null, only the effects listed there are updated.
   void UpdateEffectProperties(const ComputedStyle* aStyle,
                               dom::Element* aElement,
-                              const PseudoStyleRequest& aPseudoRequest);
+                              const PseudoStyleRequest& aPseudoRequest,
+                              PrecomputedEffectProperties* aPrecomputed);
 
   // Get the animation rule for the appropriate level of the cascade for
   // a (pseudo-)element. Called from the Servo side.
