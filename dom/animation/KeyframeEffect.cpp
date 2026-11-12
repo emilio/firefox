@@ -140,6 +140,7 @@ void KeyframeEffect::SetComposite(const CompositeOperation& aComposite) {
   }
 
   mEffectOptions.mComposite = aComposite;
+  InvalidateStyleDependency();
 
   if (mAnimation && mAnimation->IsRelevant()) {
     MutationObservers::NotifyAnimationChanged(mAnimation);
@@ -260,6 +261,7 @@ void KeyframeEffect::SetKeyframes(nsTArray<Keyframe>&& aKeyframes,
   }
 
   mKeyframes = std::move(aKeyframes);
+  InvalidateStyleDependency();
   mKeyframeOffsetsHasRangeOffset = KeyframeUtils::ComputeMissingKeyframeOffsets(
       mKeyframes, aTimeline, aRange);
 
@@ -303,6 +305,7 @@ void KeyframeEffect::ReplaceTransitionStartValue(AnimationValue&& aStartValue) {
   mKeyframes[0].mPropertyValues[0].mServoDeclarationBlock =
       Servo_AnimationValue_Uncompute(aStartValue.mServo).Consume();
   mProperties[0].mSegments[0].mFromValue = std::move(aStartValue);
+  InvalidateStyleDependency();
 }
 
 static bool IsEffectiveProperty(const EffectSet& aEffects,
@@ -437,9 +440,12 @@ void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
                                       const AnimationTimeline* aTimeline) {
   MOZ_ASSERT(aStyle);
 
+  bool dependsOnStyle = true;
   nsTArray<AnimationProperty> properties = BuildProperties(
-      aStyle, aTimeline ? aTimeline
-                        : (mAnimation ? mAnimation->GetTimeline() : nullptr));
+      aStyle,
+      aTimeline ? aTimeline
+                : (mAnimation ? mAnimation->GetTimeline() : nullptr),
+      dependsOnStyle);
 
   bool propertiesChanged = mProperties != properties;
 
@@ -448,6 +454,7 @@ void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
   bool baseStylesChanged = false;
   EnsureBaseStyles(aStyle, properties, aTimeline,
                    !propertiesChanged ? &baseStylesChanged : nullptr);
+  RecordStyleDependency(dependsOnStyle);
 
   if (!propertiesChanged) {
     if (baseStylesChanged) {
@@ -487,7 +494,16 @@ void KeyframeEffect::UpdateProperties(const ComputedStyle* aStyle,
 void KeyframeEffect::UpdateBaseStyle(const ComputedStyle* aStyle) {
   const AnimationTimeline* timeline =
       mAnimation ? mAnimation->GetTimeline() : nullptr;
-  EnsureBaseStyles(aStyle, BuildProperties(aStyle, timeline), nullptr, nullptr);
+  bool dependsOnStyle = true;
+  EnsureBaseStyles(aStyle, BuildProperties(aStyle, timeline, dependsOnStyle),
+                   nullptr, nullptr);
+  if (!mBaseValues.IsEmpty()) {
+    mPropertiesDependOnStyle = true;
+  }
+}
+
+void KeyframeEffect::RecordStyleDependency(bool aPropertiesDependOnStyle) {
+  mPropertiesDependOnStyle = aPropertiesDependOnStyle || !mBaseValues.IsEmpty();
 }
 
 void KeyframeEffect::EnsureBaseStyles(
@@ -871,9 +887,11 @@ already_AddRefed<KeyframeEffect> KeyframeEffect::ConstructKeyframeEffect(
 }
 
 nsTArray<AnimationProperty> KeyframeEffect::BuildProperties(
-    const ComputedStyle* aStyle, const AnimationTimeline* aTimeline) {
+    const ComputedStyle* aStyle, const AnimationTimeline* aTimeline,
+    bool& aDependsOnStyle) {
   MOZ_ASSERT(aStyle);
 
+  aDependsOnStyle = true;
   nsTArray<AnimationProperty> result;
   // If mTarget is false (i.e. mTarget.mElement is null), return an empty
   // property array.
@@ -902,7 +920,7 @@ nsTArray<AnimationProperty> KeyframeEffect::BuildProperties(
 
   result = KeyframeUtils::GetAnimationPropertiesFromKeyframes(
       keyframes, mTarget.mElement, mTarget.mPseudoRequest, aStyle,
-      mEffectOptions.mComposite, aTimeline);
+      mEffectOptions.mComposite, aTimeline, aDependsOnStyle);
 
 #ifdef DEBUG
   MOZ_ASSERT(SpecifiedKeyframeArraysAreEqual(mKeyframes, keyframesCopy),
@@ -949,6 +967,7 @@ void KeyframeEffect::UpdateTarget(Element* aElement,
   }
 
   mTarget = std::move(newTarget);
+  InvalidateStyleDependency();
 
   if (mTarget) {
     UpdateTargetRegistration();
@@ -1924,6 +1943,7 @@ void KeyframeEffect::SetAnimation(Animation* aAnimation) {
   RequestRestyle(EffectCompositor::RestyleType::Layer);
 
   mAnimation = aAnimation;
+  InvalidateStyleDependency();
 
   UpdateNormalizedTiming();
 
@@ -2194,6 +2214,9 @@ void KeyframeEffect::MaybeUpdateKeyframeComputedOffsets(
     }
   }
 
+  if (needsRebuildProperties) {
+    InvalidateStyleDependency();
+  }
   if (needsRebuildProperties && mTarget) {
     RefPtr<const ComputedStyle> computedStyle =
         GetTargetComputedStyle(Flush::None);

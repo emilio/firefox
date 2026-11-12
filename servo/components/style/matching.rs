@@ -458,7 +458,25 @@ trait PrivateMatchMethods: TElement {
         }
 
         if self.has_animations(context.shared) {
-            tasks.insert(UpdateAnimationsTasks::EFFECT_PROPERTIES);
+            let new_style = new_styles.primary_style();
+            let needs_effect_properties_update = !tasks.is_empty()
+                || context
+                    .shared
+                    .traversal_flags
+                    .contains(TraversalFlags::ForGlobalStyleChanges)
+                || old_values.is_none_or(|old| {
+                    old.effective_zoom != new_style.effective_zoom
+                        || old
+                            .flags
+                            .intersects(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE)
+                            != new_style
+                                .flags
+                                .intersects(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE)
+                })
+                || self.animation_effect_properties_may_depend_on_style();
+            if needs_effect_properties_update {
+                tasks.insert(UpdateAnimationsTasks::EFFECT_PROPERTIES);
+            }
             if important_rules_changed {
                 tasks.insert(UpdateAnimationsTasks::CASCADE_RESULTS);
             }

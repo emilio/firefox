@@ -608,6 +608,20 @@ bool Gecko_ElementHasAnimations(const Element* aElement) {
   return !!EffectSet::Get(element, pseudo);
 }
 
+bool Gecko_AnimationEffectPropertiesMayDependOnStyle(const Element* aElement) {
+  const auto [element, pseudo] = AnimationUtils::GetElementPseudoPair(aElement);
+  EffectSet* effectSet = EffectSet::Get(element, pseudo);
+  if (!effectSet) {
+    return false;
+  }
+  for (const KeyframeEffect* effect : *effectSet) {
+    if (effect->PropertiesMayDependOnStyle()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool Gecko_ElementHasCSSAnimations(const Element* aElement) {
   const auto [element, pseudo] = AnimationUtils::GetElementPseudoPair(aElement);
   auto* collection =

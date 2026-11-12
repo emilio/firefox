@@ -111,6 +111,8 @@ class KeyframeUtils {
    *   For any keyframes in |aKeyframes| that do not specify a composite
    *   operation, this value will be used.
    * @param aTimeline The associated timeline.
+   * @param aDependsOnStyle Set to whether the result may change if |aStyle|
+   *   changes, see Servo_GetComputedKeyframeValues.
    * @return The set of animation properties. If an error occurs, the returned
    *   array will be empty.
    */
@@ -118,7 +120,7 @@ class KeyframeUtils {
       const nsTArray<Keyframe>& aKeyframes, dom::Element* aElement,
       const PseudoStyleRequest& aPseudoRequest, const ComputedStyle* aStyle,
       dom::CompositeOperation aEffectComposite,
-      const dom::AnimationTimeline* aTimeline);
+      const dom::AnimationTimeline* aTimeline, bool& aDependsOnStyle);
 
   /**
    * Check if the property or, for shorthands, one or more of

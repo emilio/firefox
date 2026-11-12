@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Animations with absolute lengths are responsive to zoom changes</title>
+<link rel="help" href="https://drafts.csswg.org/web-animations-1/#calculating-computed-keyframes">
+<link rel="help" href="https://drafts.csswg.org/css-viewport/#zoom-property">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="container"><div id="element"></div></div>
+<script>
+const container = document.getElementById("container");
+const element = document.getElementById("element");
+
+function pausedAnimation(target, keyframes, currentTime) {
+  const animation = target.animate(keyframes, 1000);
+  animation.pause();
+  animation.currentTime = currentTime;
+  return animation;
+}
+
+test(t => {
+  const animation = pausedAnimation(element, { marginLeft: ["0px", "100px"] }, 500);
+  t.add_cleanup(() => {
+    animation.cancel();
+    element.style.zoom = "";
+  });
+  assert_equals(getComputedStyle(element).marginLeft, "50px");
+
+  element.style.zoom = "2";
+  assert_equals(getComputedStyle(element).marginLeft, "50px");
+}, "Absolute lengths are responsive to a zoom change on the element");
+
+test(t => {
+  const animation = pausedAnimation(element, { marginLeft: ["0px", "100px"] }, 500);
+  t.add_cleanup(() => {
+    animation.cancel();
+    container.style.zoom = "";
+  });
+  assert_equals(getComputedStyle(element).marginLeft, "50px");
+
+  container.style.zoom = "2";
+  assert_equals(getComputedStyle(element).marginLeft, "50px");
+}, "Absolute lengths are responsive to a zoom change on the parent");
+</script>

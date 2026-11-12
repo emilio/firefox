@@ -531,6 +531,7 @@ void CSSAnimationKeyframeEffect::SetKeyframes(JSContext* aContext,
   // animation, i.e. this is a keyframe-effect-specific flag for keyframes
   // generation.
   mIgnoreKeyframesGeneration = true;
+  InvalidateStyleDependency();
 
   // This is from the JS API, so we use the associated animation's timeline and
   // range if any.

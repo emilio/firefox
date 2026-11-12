@@ -349,6 +349,13 @@ class KeyframeEffect : public AnimationEffect {
 
   void UpdateBaseStyle(const ComputedStyle* aStyle);
 
+  // Whether mProperties or mBaseValues may change if the style of the target
+  // changes, other than its effective zoom, and other than global style
+  // changes (which are handled by ForGlobalStyleChanges traversals).
+  //
+  // This is called from style worker threads.
+  bool PropertiesMayDependOnStyle() const { return mPropertiesDependOnStyle; }
+
   enum class MatchForCompositor {
     // This animation matches and should run on the compositor if possible.
     Yes,
@@ -398,8 +405,19 @@ class KeyframeEffect : public AnimationEffect {
   // Build properties by recalculating from |mKeyframes| using |aComputedStyle|
   // to resolve specified values. This function also applies paced spacing if
   // needed.
+  //
+  // aDependsOnStyle is set to whether the result may change if aStyle changes,
+  // see Servo_GetComputedKeyframeValues.
   nsTArray<AnimationProperty> BuildProperties(
-      const ComputedStyle* aStyle, const AnimationTimeline* aTimeline);
+      const ComputedStyle* aStyle, const AnimationTimeline* aTimeline,
+      bool& aDependsOnStyle);
+
+  // Records whether mProperties and mBaseValues may depend on the style they
+  // were computed with, see PropertiesMayDependOnStyle.
+  void RecordStyleDependency(bool aPropertiesDependOnStyle);
+  // Needs to be called whenever the inputs to BuildProperties (other than the
+  // style) change, since mProperties may not be up-to-date anymore.
+  void InvalidateStyleDependency() { mPropertiesDependOnStyle = true; }
 
   // Helper for SetTarget() and SetPseudoElement().
   void UpdateTarget(Element* aElement,
@@ -479,6 +497,9 @@ class KeyframeEffect : public AnimationEffect {
   using BaseValuesHashmap =
       nsRefPtrHashtable<nsGenericHashKey<CSSPropertyId>, StyleAnimationValue>;
   BaseValuesHashmap mBaseValues;
+
+  // See PropertiesMayDependOnStyle.
+  bool mPropertiesDependOnStyle = true;
 
  private:
   // The cumulative changes of all the animation segments.

@@ -70,6 +70,16 @@ impl RuleCacheConditions {
     fn cacheable(&self) -> bool {
         !self.uncacheable
     }
+
+    /// Returns whether the computed values depend on the style they were computed against, in any
+    /// of the ways tracked by these conditions.
+    pub fn has_dependencies(&self) -> bool {
+        self.uncacheable
+            || self.font_size.is_some()
+            || self.line_height.is_some()
+            || self.writing_mode.is_some()
+            || self.color_scheme.is_some()
+    }
 }
 
 #[derive(Debug)]

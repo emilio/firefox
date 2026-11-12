@@ -238,6 +238,10 @@ void Gecko_FlushPendingNamedTimelineUpdates(const mozilla::dom::Element* aRoot);
 size_t Gecko_GetAnimationEffectCount(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasAnimations(const mozilla::dom::Element* aElementOrPseudo);
+// Whether the effect properties of any of the animations of the element may
+// change if its style changes (other than its effective zoom).
+bool Gecko_AnimationEffectPropertiesMayDependOnStyle(
+    const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasCSSAnimations(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasCSSTransitions(

@@ -7477,6 +7477,39 @@ impl<'a> Iterator for PrioritizedPropertyIter<'a> {
     }
 }
 
+/// The flags that the computation of keyframe values can set on the style builder, and that make
+/// those values dependent on the style or the environment they were computed in.
+const KEYFRAME_VALUE_DEPENDENCY_FLAGS: ComputedValueFlags =
+    ComputedValueFlags::USES_FONT_OR_WM_RELATIVE_UNITS
+        .union(ComputedValueFlags::DEPENDS_ON_SELF_FONT_METRICS)
+        .union(ComputedValueFlags::DEPENDS_ON_INHERITED_FONT_METRICS)
+        .union(ComputedValueFlags::USES_VIEWPORT_UNITS)
+        .union(ComputedValueFlags::USES_CONTAINER_UNITS)
+        .union(ComputedValueFlags::USES_SIBLING_COUNT)
+        .union(ComputedValueFlags::USES_SIBLING_INDEX)
+        .union(ComputedValueFlags::USES_ELEMENT_SCOPED_RANDOM);
+
+/// Whether the computed value of a keyframe declaration may depend on the style of the element in
+/// ways not tracked by the rule cache conditions or KEYFRAME_VALUE_DEPENDENCY_FLAGS.
+fn keyframe_declaration_depends_on_style(decl: &style::properties::PropertyDeclaration) -> bool {
+    use style::properties::PropertyDeclaration;
+    match *decl {
+        PropertyDeclaration::CSSWideKeyword(ref d) if d.keyword != CSSWideKeyword::Initial => {
+            return true;
+        },
+        PropertyDeclaration::WithVariables(..) | PropertyDeclaration::Custom(..) => return true,
+        _ => {},
+    }
+    match decl.id() {
+        PropertyDeclarationId::Longhand(id) => id.is_logical() || id.inherited(),
+        PropertyDeclarationId::Custom(..) => true,
+    }
+}
+
+/// Computes the values of the given keyframes. `depends_on_style` is set to whether the result may
+/// change if the style of the element or its environment changes, other than the effective zoom
+/// (which callers need to check separately) and global style changes (which are handled via
+/// ForGlobalStyleChanges traversals).
 #[unsafe(no_mangle)]
 pub extern "C" fn Servo_GetComputedKeyframeValues(
     keyframes: &nsTArray<structs::Keyframe>,
@@ -7485,6 +7518,7 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
     style: &ComputedValues,
     raw_data: &PerDocumentStyleData,
     computed_keyframes: &mut nsTArray<structs::ComputedKeyframeValues>,
+    depends_on_style: &mut bool,
 ) {
     use style::applicable_declarations::CascadePriority;
     use style::properties::{KeyframeCustomPropertiesBuilder, PropertyDeclaration};
@@ -7504,7 +7538,7 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
 
     let container_size_query =
         ContainerSizeQuery::for_element(element, parent_style, pseudo.is_some());
-    let mut conditions = Default::default();
+    let mut conditions = RuleCacheConditions::default();
     let mut tree_counting_caches = TreeCountingCaches::default();
     let mut context = create_context_for_animation(
         &data,
@@ -7516,6 +7550,10 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
         &element,
         &mut tree_counting_caches,
     );
+    context
+        .builder
+        .remove_flags(KEYFRAME_VALUE_DEPENDENCY_FLAGS);
+    *depends_on_style = false;
 
     let restriction = pseudo.map_or(PropertyFlags::empty(), |p| p.property_restriction());
 
@@ -7554,6 +7592,7 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
                 let guard = declarations.read_with(&guard);
                 for decl in guard.normal_declaration_iter() {
                     if let PropertyDeclaration::Custom(ref declaration) = *decl {
+                        *depends_on_style = true;
                         builder.cascade(&mut context, declaration, priority);
                     }
                 }
@@ -7611,12 +7650,31 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
 
             let declarations = unsafe { &*property.mServoDeclarationBlock.mRawPtr };
             let guard = declarations.read_with(&guard);
+            if !*depends_on_style
+                && guard
+                    .normal_declaration_iter()
+                    .any(keyframe_declaration_depends_on_style)
+            {
+                *depends_on_style = true;
+            }
             let iter = guard.to_animation_value_iter(&mut context, style, &default_values);
 
             for value in iter {
                 maybe_append_animation_value(value.id(), Some(value.clone()));
             }
         }
+    }
+
+    if context
+        .builder
+        .flags()
+        .intersects(KEYFRAME_VALUE_DEPENDENCY_FLAGS)
+    {
+        *depends_on_style = true;
+    }
+    drop(context);
+    if conditions.has_dependencies() {
+        *depends_on_style = true;
     }
 }
 
