@@ -7,7 +7,6 @@
 
 #include <initializer_list>
 
-#include "mozilla/Maybe.h"
 #include "nsStringFwd.h"
 #include "nsTArray.h"
 
@@ -29,6 +28,9 @@ struct AnimationPerformanceWarning {
     MaybeAnchorOrAncestorOf,
   };
 
+  // Represents the absence of a warning.
+  AnimationPerformanceWarning() = default;
+
   explicit AnimationPerformanceWarning(Type aType) : mType(aType) {
     MOZ_ASSERT(mType != Type::None);
   }
@@ -37,14 +39,15 @@ struct AnimationPerformanceWarning {
                               std::initializer_list<int32_t> aParams)
       : mType(aType) {
     MOZ_ASSERT(mType != Type::None);
-    mParams.emplace(aParams);
+    mParams.AppendElements(aParams.begin(), aParams.size());
   }
 
-  // Indicates why this property could not be animated on the compositor.
-  Type mType;
+  // Indicates why this property could not be animated on the compositor, or
+  // None if there's no warning.
+  Type mType = Type::None;
 
   // Optional parameters that may be used for localization.
-  Maybe<CopyableTArray<int32_t>> mParams;
+  CopyableTArray<int32_t> mParams;
 
   bool ToLocalizedString(nsAString& aLocalizedString) const;
 

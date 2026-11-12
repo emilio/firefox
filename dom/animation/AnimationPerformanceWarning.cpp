@@ -58,16 +58,14 @@ bool AnimationPerformanceWarning::ToLocalizedString(
           "layout-compositor-animation-warning-maybe-anchor-or-ancestor-of";
       break;
     case Type::None:
-      MOZ_ASSERT_UNREACHABLE("Uninitialized type shouldn't be used");
       return false;
   }
 
-  MOZ_DIAGNOSTIC_ASSERT(argNames.Length() == (mParams ? mParams->Length() : 0),
+  MOZ_DIAGNOSTIC_ASSERT(argNames.Length() == mParams.Length(),
                         "Unexpected number of parameters");
   AutoTArray<intl::FluentArg, 6> args;
-  for (size_t i = 0; i < argNames.Length() && mParams && i < mParams->Length();
-       ++i) {
-    args.EmplaceBack(nsDependentCString(argNames[i]), (*mParams)[i]);
+  for (size_t i = 0; i < argNames.Length() && i < mParams.Length(); ++i) {
+    args.EmplaceBack(nsDependentCString(argNames[i]), mParams[i]);
   }
 
   return NS_SUCCEEDED(nsContentUtils::FormatFluentString(

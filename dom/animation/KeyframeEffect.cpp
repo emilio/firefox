@@ -45,15 +45,15 @@ namespace mozilla {
 
 void AnimationProperty::SetPerformanceWarning(
     const AnimationPerformanceWarning& aWarning, const dom::Element* aElement) {
-  if (mPerformanceWarning && *mPerformanceWarning == aWarning) {
+  if (mPerformanceWarning == aWarning) {
     return;
   }
 
-  mPerformanceWarning = Some(aWarning);
+  mPerformanceWarning = aWarning;
 
   nsAutoString localizedString;
   if (StaticPrefs::layers_offmainthreadcomposition_log_animations() &&
-      mPerformanceWarning->ToLocalizedString(localizedString)) {
+      mPerformanceWarning.ToLocalizedString(localizedString)) {
     nsAutoCString logMessage = NS_ConvertUTF16toUTF8(localizedString);
     AnimationUtils::LogAsyncAnimationFailure(logMessage, aElement);
   }
@@ -771,7 +771,7 @@ void KeyframeEffect::SetIsRunningOnCompositor(NonCustomCSSPropertyId aProperty,
       // cannot be run on the compositor, so if this animation is running
       // on the compositor we don't need a message.
       if (aIsRunning) {
-        property.mPerformanceWarning.reset();
+        property.mPerformanceWarning = AnimationPerformanceWarning();
       } else if (mAnimation && mAnimation->IsPartialPrerendered()) {
         ResetPartialPrerendered();
       }
@@ -793,7 +793,7 @@ void KeyframeEffect::SetIsRunningOnCompositor(
       // cannot be run on the compositor, so if this animation is running
       // on the compositor we don't need a message.
       if (aIsRunning) {
-        property.mPerformanceWarning.reset();
+        property.mPerformanceWarning = AnimationPerformanceWarning();
       }
     }
   }
@@ -1241,8 +1241,7 @@ void KeyframeEffect::GetProperties(
     propertyDetails.mRunningOnCompositor = property.mIsRunningOnCompositor;
 
     nsAutoString localizedString;
-    if (property.mPerformanceWarning &&
-        property.mPerformanceWarning->ToLocalizedString(localizedString)) {
+    if (property.mPerformanceWarning.ToLocalizedString(localizedString)) {
       propertyDetails.mWarning.Construct(localizedString);
     }
 

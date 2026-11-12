@@ -28,6 +28,7 @@ EXPORTS.mozilla += [
     "AnimationComparator.h",
     "AnimationEventDispatcher.h",
     "AnimationPerformanceWarning.h",
+    "AnimationProperty.h",
     "AnimationPropertySegment.h",
     "AnimationTarget.h",
     "AnimationUtils.h",
