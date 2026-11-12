@@ -98,12 +98,12 @@ use style::properties::{
     NonCustomPropertyId, OwnedPropertyDeclarationId, PropertyDeclarationBlock,
     PropertyDeclarationId, PropertyDeclarationIdSet, PropertyFlags, PropertyId, PropertyIdRef,
     ShorthandId, SourcePropertyDeclaration, StyleBuilder,
-    animated_properties::{AnimationRevertStyles, AnimationValue, AnimationValueMap},
+    animated_properties::{AnimationValue, AnimationValueMap},
     parse_one_declaration_into, parse_style_attribute,
 };
 use style::properties_and_values::registry::PropertyRegistration;
 use style::rule_cache::RuleCacheConditions;
-use style::rule_tree::{CascadeLevel, RuleCascadeFlags, RuleTree, StrongRuleNode};
+use style::rule_tree::{CascadeLevel, RuleCascadeFlags, StrongRuleNode};
 use style::selector_parser::PseudoElementCascadeType;
 use style::shared_lock::{
     Locked, SharedRwLock, SharedRwLockReadGuard, StylesheetGuards, ToCssWithGuard,
@@ -1109,70 +1109,6 @@ pub extern "C" fn Servo_StyleSet_GetBaseComputedValuesForElement(
     element: &RawGeckoElement,
     computed_values: &ComputedValues,
     snapshots: *const ServoElementSnapshotTable,
-) -> Strong<ComputedValues> {
-    compute_style_with_rules_removed(
-        raw_style_set,
-        element,
-        computed_values,
-        snapshots,
-        |rule_tree, rules| rule_tree.remove_animation_rules(rules),
-    )
-}
-
-/// Computes the style of the element with only its user-agent and user rules, which is what the
-/// `revert` keyword rolls back to from the animation origin.
-#[unsafe(no_mangle)]
-pub extern "C" fn Servo_StyleSet_GetComputedValuesWithoutAuthorRulesForElement(
-    raw_style_set: &PerDocumentStyleData,
-    element: &RawGeckoElement,
-    computed_values: &ComputedValues,
-    snapshots: *const ServoElementSnapshotTable,
-) -> Strong<ComputedValues> {
-    compute_style_with_rules_removed(
-        raw_style_set,
-        element,
-        computed_values,
-        snapshots,
-        |rule_tree, rules| rule_tree.remove_author_and_animation_rules(rules),
-    )
-}
-
-/// Returns whether the declaration block contains `revert` keywords, and whether it contains
-/// `revert-layer` or `revert-rule` keywords.
-#[unsafe(no_mangle)]
-pub extern "C" fn Servo_DeclarationBlock_GetRevertKeywords(
-    declarations: &LockedDeclarationBlock,
-    revert: &mut bool,
-    revert_layer: &mut bool,
-) {
-    use style::properties::{CustomDeclarationValue, PropertyDeclaration};
-    *revert = false;
-    *revert_layer = false;
-    read_locked_arc(declarations, |decls: &PropertyDeclarationBlock| {
-        for decl in decls.normal_declaration_iter() {
-            let keyword = match *decl {
-                PropertyDeclaration::CSSWideKeyword(ref d) => d.keyword,
-                PropertyDeclaration::Custom(ref d) => match d.value {
-                    CustomDeclarationValue::CSSWideKeyword(k) => k,
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            match keyword {
-                CSSWideKeyword::Revert => *revert = true,
-                CSSWideKeyword::RevertLayer | CSSWideKeyword::RevertRule => *revert_layer = true,
-                CSSWideKeyword::Initial | CSSWideKeyword::Inherit | CSSWideKeyword::Unset => {},
-            }
-        }
-    })
-}
-
-fn compute_style_with_rules_removed(
-    raw_style_set: &PerDocumentStyleData,
-    element: &RawGeckoElement,
-    computed_values: &ComputedValues,
-    snapshots: *const ServoElementSnapshotTable,
-    remove_rules: impl FnOnce(&RuleTree, &StrongRuleNode) -> StrongRuleNode,
 ) -> Strong<ComputedValues> {
     debug_assert!(!snapshots.is_null());
     let computed_values = unsafe { ArcBorrow::from_ref(computed_values) };
@@ -7570,10 +7506,7 @@ fn keyframe_declaration_depends_on_style(decl: &style::properties::PropertyDecla
     }
 }
 
-/// Computes the values of the given keyframes. `revert_style` and `revert_layer_style` are the
-/// styles that the `revert`-like keywords roll back to, see AnimationRevertStyles. They need to be
-/// provided if the keyframes contain those keywords, see
-/// Servo_DeclarationBlock_GetRevertKeywords. `depends_on_style` is set to whether the result may
+/// Computes the values of the given keyframes. `depends_on_style` is set to whether the result may
 /// change if the style of the element or its environment changes, other than the effective zoom
 /// (which callers need to check separately) and global style changes (which are handled via
 /// ForGlobalStyleChanges traversals).
@@ -7584,13 +7517,10 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
     pseudo_type: PseudoStyleType,
     style: &ComputedValues,
     raw_data: &PerDocumentStyleData,
-    revert_style: Option<&ComputedValues>,
-    revert_layer_style: Option<&ComputedValues>,
     computed_keyframes: &mut nsTArray<structs::ComputedKeyframeValues>,
     depends_on_style: &mut bool,
 ) {
-    use style::applicable_declarations::CascadePriority;
-    use style::properties::{KeyframeCustomPropertiesBuilder, PropertyDeclaration};
+    use style::properties::cascade_keyframe;
     let data = raw_data.borrow();
     let element = GeckoElement(element);
     let pseudo = PseudoElement::from_pseudo_type(pseudo_type, None);
@@ -7605,108 +7535,100 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
         .map(|d| d.styles.primary())
         .map(|x| &**x);
 
-    let container_size_query =
-        ContainerSizeQuery::for_element(element, parent_style, pseudo.is_some());
-    let mut conditions = RuleCacheConditions::default();
     let mut tree_counting_caches = TreeCountingCaches::default();
-    let mut context = create_context_for_animation(
-        &data,
-        &style,
-        parent_style,
-        /* for_smil_animation = */ false,
-        &mut conditions,
-        container_size_query,
-        &element,
-        &mut tree_counting_caches,
-    );
-    context
-        .builder
-        .remove_flags(KEYFRAME_VALUE_DEPENDENCY_FLAGS);
     *depends_on_style = false;
 
-    let restriction = pseudo.map_or(PropertyFlags::empty(), |p| p.property_restriction());
+    let restriction = pseudo
+        .as_ref()
+        .map_or(PropertyFlags::empty(), |p| p.property_restriction());
 
     let global_style_data = &*GLOBAL_STYLE_DATA;
     let guard = global_style_data.shared_lock.read();
-    let default_values = data.default_computed_values();
-    let mut attribute_tracker = AttributeTracker::new(&element);
+    let guards = StylesheetGuards::same(&guard);
 
     for (index, keyframe) in keyframes.iter().enumerate() {
         let ref mut animation_values = computed_keyframes[index];
 
-        let mut seen = PropertyDeclarationIdSet::default();
-        let mut iter = PrioritizedPropertyIter::new(&keyframe.mPropertyValues);
-
-        // FIXME (bug 1883255): This is pretty much a hack. Instead, the AnimatedValue should be
-        // better integrated in the cascade.
-        {
-            let mut builder = KeyframeCustomPropertiesBuilder::new(
-                &data.stylist,
-                &mut context,
-                style.custom_properties().clone(),
-            );
-            let priority = CascadePriority::same_tree_author_normal_at_root_layer();
-            for property in &mut iter {
-                let is_custom = match PropertyId::from_gecko_css_property_id(&property.mProperty) {
-                    Some(PropertyId::Custom(..)) => true,
-                    _ => false,
-                };
-                if !is_custom {
-                    break; // Custom props are guaranteed to sort earlier.
-                }
-                if property.mServoDeclarationBlock.mRawPtr.is_null() {
-                    continue;
-                }
-                let declarations = unsafe { &*property.mServoDeclarationBlock.mRawPtr };
-                let guard = declarations.read_with(&guard);
-                for decl in guard.normal_declaration_iter() {
-                    if let PropertyDeclaration::Custom(ref declaration) = *decl {
-                        *depends_on_style = true;
-                        builder.cascade(&mut context, declaration, priority);
-                    }
-                }
+        let mut keyframe_declarations = SmallVec::<[_; 16]>::new();
+        for property in PrioritizedPropertyIter::new(&keyframe.mPropertyValues) {
+            if simulate_compute_values_failure(property)
+                || property.mServoDeclarationBlock.mRawPtr.is_null()
+            {
+                continue;
             }
-            iter.reset();
-            builder.build(&mut context, &mut attribute_tracker);
+            let declarations = unsafe { &*property.mServoDeclarationBlock.mRawPtr };
+            for decl in declarations.read_with(&guard).normal_declaration_iter() {
+                if keyframe_declaration_depends_on_style(decl) {
+                    *depends_on_style = true;
+                }
+                keyframe_declarations.push(decl);
+            }
+        }
+
+        let keyframe_style = if keyframe_declarations.is_empty() {
+            None
+        } else {
+            // Each keyframe can have different dependencies (e.g. a different font-size).
+            let mut conditions = RuleCacheConditions::default();
+            let keyframe_style = cascade_keyframe(
+                &data.stylist,
+                style,
+                parent_style,
+                pseudo.as_ref(),
+                &keyframe_declarations,
+                &guards,
+                KEYFRAME_VALUE_DEPENDENCY_FLAGS,
+                &mut conditions,
+                ContainerSizeQuery::for_element(element, parent_style, pseudo.is_some()),
+                &element,
+                &mut tree_counting_caches,
+            );
+            if conditions.has_dependencies()
+                || keyframe_style
+                    .flags
+                    .intersects(KEYFRAME_VALUE_DEPENDENCY_FLAGS)
+            {
+                *depends_on_style = true;
+            }
+            Some(keyframe_style)
         };
 
-        let mut property_index = 0;
-        for property in iter {
+        let mut seen = PropertyDeclarationIdSet::default();
+        let mut maybe_append_animation_value =
+            |property: PropertyDeclarationId, value: Option<AnimationValue>| {
+                debug_assert!(!property.is_logical());
+                debug_assert!(property.is_animatable());
+
+                if property == PropertyDeclarationId::Longhand(LonghandId::Display)
+                    && !static_prefs::pref!("layout.css.display-animations.enabled")
+                {
+                    return;
+                }
+
+                // Skip restricted properties
+                if !restriction.is_empty() && !property.flags().contains(restriction) {
+                    return;
+                }
+
+                if seen.contains(property) {
+                    return;
+                }
+                seen.insert(property);
+
+                animation_values.push(structs::PropertyStyleAnimationValuePair {
+                    mProperty: property.to_gecko_css_property_id(),
+                    mValue: structs::AnimationValue {
+                        mServo: value.map_or(structs::RefPtr::null(), |v| {
+                            structs::RefPtr::from_arc(Arc::new(v))
+                        }),
+                    },
+                });
+            };
+
+        for property in PrioritizedPropertyIter::new(&keyframe.mPropertyValues) {
             if simulate_compute_values_failure(property) {
                 continue;
             }
-
-            let mut maybe_append_animation_value =
-                |property: PropertyDeclarationId, value: Option<AnimationValue>| {
-                    debug_assert!(!property.is_logical());
-                    debug_assert!(property.is_animatable());
-
-                    if property == PropertyDeclarationId::Longhand(LonghandId::Display)
-                        && !static_prefs::pref!("layout.css.display-animations.enabled")
-                    {
-                        return;
-                    }
-
-                    // Skip restricted properties
-                    if !restriction.is_empty() && !property.flags().contains(restriction) {
-                        return;
-                    }
-
-                    if seen.contains(property) {
-                        return;
-                    }
-                    seen.insert(property);
-
-                    animation_values.push(structs::PropertyStyleAnimationValuePair {
-                        mProperty: property.to_gecko_css_property_id(),
-                        mValue: structs::AnimationValue {
-                            mServo: value.map_or(structs::RefPtr::null(), |v| {
-                                structs::RefPtr::from_arc(Arc::new(v))
-                            }),
-                        },
-                    });
-                    property_index += 1;
-                };
 
             if property.mServoDeclarationBlock.mRawPtr.is_null() {
                 if let Some(prop) =
@@ -7717,41 +7639,23 @@ pub extern "C" fn Servo_GetComputedKeyframeValues(
                 continue;
             }
 
+            let keyframe_style = keyframe_style.as_ref().unwrap();
             let declarations = unsafe { &*property.mServoDeclarationBlock.mRawPtr };
-            let guard = declarations.read_with(&guard);
-            if !*depends_on_style
-                && guard
-                    .normal_declaration_iter()
-                    .any(keyframe_declaration_depends_on_style)
-            {
-                *depends_on_style = true;
-            }
-            let iter = guard.to_animation_value_iter(
-                &mut context,
-                style,
-                &default_values,
-                AnimationRevertStyles {
-                    revert: revert_style,
-                    revert_layer: revert_layer_style,
-                },
-            );
-
-            for value in iter {
-                maybe_append_animation_value(value.id(), Some(value.clone()));
+            for decl in declarations.read_with(&guard).normal_declaration_iter() {
+                let id = match decl.id() {
+                    PropertyDeclarationId::Longhand(id) => {
+                        PropertyDeclarationId::Longhand(id.to_physical(style.writing_mode))
+                    },
+                    custom @ PropertyDeclarationId::Custom(..) => custom,
+                };
+                if !id.is_animatable() {
+                    continue;
+                }
+                if let Some(value) = AnimationValue::from_computed_values(id, keyframe_style) {
+                    maybe_append_animation_value(id, Some(value));
+                }
             }
         }
-    }
-
-    if context
-        .builder
-        .flags()
-        .intersects(KEYFRAME_VALUE_DEPENDENCY_FLAGS)
-    {
-        *depends_on_style = true;
-    }
-    drop(context);
-    if conditions.has_dependencies() {
-        *depends_on_style = true;
     }
 }
 
@@ -7792,12 +7696,7 @@ pub extern "C" fn Servo_GetAnimationValues(
     let guard = global_style_data.shared_lock.read();
 
     let guard = declarations.read_with(&guard);
-    let iter = guard.to_animation_value_iter(
-        &mut context,
-        style,
-        &default_values,
-        AnimationRevertStyles::default(),
-    );
+    let iter = guard.to_animation_value_iter(&mut context, style, &default_values);
     animation_values.extend(iter.map(|v| structs::RefPtr::from_arc(Arc::new(v))));
 }
 
@@ -7856,7 +7755,6 @@ pub extern "C" fn Servo_AnimationValue_Compute(
                 &mut context,
                 style,
                 default_values,
-                &AnimationRevertStyles::default(),
                 &mut AttributeTracker::new(&element),
             );
             animation.map_or(Strong::null(), |value| Arc::new(value).into())

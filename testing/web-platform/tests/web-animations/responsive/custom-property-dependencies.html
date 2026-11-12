@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Keyframe values resolve var() against custom properties depending on animated ones</title>
+<link rel="help" href="https://drafts.csswg.org/web-animations-1/#computing-property-values">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<style>
+  .target {
+    --x: 1px;
+    --z: calc(var(--x) * 2);
+  }
+</style>
+<div class="target" id="target1"></div>
+<div class="target" id="target2"></div>
+<script>
+test(t => {
+  const target = document.getElementById("target1");
+  const animation = target.animate(
+    [
+      { "--x": "10px", width: "var(--z)" },
+      { "--x": "10px", width: "var(--z)" },
+    ],
+    1000
+  );
+  t.add_cleanup(() => animation.cancel());
+  animation.pause();
+  animation.currentTime = 500;
+  assert_equals(getComputedStyle(target).width, "20px");
+}, "var() in keyframes sees custom properties that depend on animated custom properties");
+
+test(t => {
+  const target = document.getElementById("target2");
+  const animation = target.animate(
+    [{ width: "var(--z)" }, { width: "var(--z)" }],
+    1000
+  );
+  t.add_cleanup(() => animation.cancel());
+  animation.pause();
+  animation.currentTime = 500;
+  assert_equals(getComputedStyle(target).width, "2px");
+}, "var() in keyframes sees the custom properties of the element");
+</script>

@@ -14,7 +14,6 @@
 #include "mozilla/FontPropertyTypes.h"
 #include "mozilla/IntegerRange.h"
 #include "mozilla/Keyframe.h"
-#include "mozilla/KeyframeUtils.h"
 #include "mozilla/LookAndFeel.h"
 #include "mozilla/MediaFeatureChange.h"
 #include "mozilla/PresShell.h"
@@ -1162,7 +1161,7 @@ bool ServoStyleSet::GetKeyframesForName(
 nsTArray<ComputedKeyframeValues> ServoStyleSet::GetComputedKeyframeValuesFor(
     const nsTArray<Keyframe>& aKeyframes, Element* aElement,
     const PseudoStyleRequest& aPseudo, const ComputedStyle* aStyle,
-    const KeyframeRevertStyles& aRevertStyles, bool& aDependsOnStyle) {
+    bool& aDependsOnStyle) {
   nsTArray<ComputedKeyframeValues> result(aKeyframes.Length());
 
   // Construct each nsTArray<PropertyStyleAnimationValuePair> here.
@@ -1171,9 +1170,7 @@ nsTArray<ComputedKeyframeValues> ServoStyleSet::GetComputedKeyframeValuesFor(
   // FIXME: Bug 1922095. For view transition pseudo-element, we should just
   // use the pseudo-element here.
   Servo_GetComputedKeyframeValues(&aKeyframes, aElement, aPseudo.mType, aStyle,
-                                  mRawData.get(), aRevertStyles.mRevert,
-                                  aRevertStyles.mRevertLayer, &result,
-                                  &aDependsOnStyle);
+                                  mRawData.get(), &result, &aDependsOnStyle);
   return result;
 }
 
@@ -1191,14 +1188,6 @@ void ServoStyleSet::GetAnimationValues(
 already_AddRefed<ComputedStyle> ServoStyleSet::GetBaseContextForElement(
     Element* aElement, const ComputedStyle* aStyle) {
   return Servo_StyleSet_GetBaseComputedValuesForElement(
-             mRawData.get(), aElement, aStyle, &Snapshots())
-      .Consume();
-}
-
-already_AddRefed<ComputedStyle>
-ServoStyleSet::GetStyleWithoutAuthorRulesForElement(
-    Element* aElement, const ComputedStyle* aStyle) {
-  return Servo_StyleSet_GetComputedValuesWithoutAuthorRulesForElement(
              mRawData.get(), aElement, aStyle, &Snapshots())
       .Consume();
 }

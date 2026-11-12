@@ -11,7 +11,6 @@ use crate::applicable_declarations::{
 };
 use crate::properties::{LonghandIdSet, PropertyDeclarationBlock};
 use crate::shared_lock::{Locked, StylesheetGuards};
-use crate::stylesheets::Origin;
 use crate::stylesheets::layer_rule::LayerOrder;
 use servo_arc::ArcBorrow;
 use smallvec::SmallVec;
@@ -365,14 +364,6 @@ impl RuleTree {
             std::iter::empty(),
         )
         .new_path
-    }
-
-    /// Returns new rule node with only the user-agent and user rules, which is what the `revert`
-    /// keyword rolls back to from the author and animation origins.
-    pub fn remove_author_and_animation_rules(&self, path: &StrongRuleNode) -> StrongRuleNode {
-        self.remove_rules_at_levels(path, CascadeLevel::new(CascadeOrigin::PresHints), |level| {
-            level.origin().origin() == Origin::Author
-        })
     }
 }
 

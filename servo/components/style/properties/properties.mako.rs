@@ -2460,6 +2460,30 @@ impl<'a> StyleBuilder<'a> {
     % endfor
     <% del property %>
 
+    /// Sets the given physical longhand to the value it would have if no declaration applied to
+    /// it: its initial value for reset properties, and its inherited value for inherited ones.
+    pub fn set_longhand_to_default(&mut self, id: LonghandId) {
+        match id {
+            % for property in data.longhands:
+            % if not property.logical:
+            LonghandId::${property.camel_case} => {
+                % if property.style_struct.inherited:
+                let inherited_struct =
+                    self.inherited_style.get_${property.style_struct.name_lower}();
+                if !self.${property.style_struct.ident}.ptr_eq(inherited_struct) {
+                    self.${property.style_struct.ident}.mutate()
+                        .copy_${property.ident}_from(inherited_struct);
+                }
+                % else:
+                self.reset_${property.ident}();
+                % endif
+            },
+            % endif
+            % endfor
+            _ => debug_assert!(false, "Expected a physical longhand: {:?}", id),
+        }
+    }
+
     /// Inherits style from the parent element, accounting for the default
     /// computed values that need to be provided as well.
     pub fn for_inheritance(

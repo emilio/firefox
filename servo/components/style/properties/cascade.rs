@@ -752,61 +752,137 @@ fn find_non_custom_references(
     result
 }
 
-/// Resolves the custom properties for a single `@keyframes` keyframe, layered on top of the base
-/// style's already-computed custom properties.
+/// Cascades the declarations of a keyframe on top of `style`, the computed style of the element the
+/// keyframe applies to, and returns the resulting style, from which the computed values of the
+/// keyframe properties can be extracted. The rest of properties are taken from `style`.
 ///
-/// `@keyframes` aren't part of the regular cascade (see bug 1883255), so this lets the caller seed
-/// the substitution map with the element's computed custom properties, cascade the keyframe's
-/// custom declarations on top, and resolve them (running cycle detection and substitution) into
-/// `context.builder.substitution_functions`, which the subsequent animation-value computation reads
-/// to substitute `var()` references.
-pub struct KeyframeCustomPropertiesBuilder<'a> {
-    cascade: Cascade<'a>,
-    decls: Declarations<'a>,
-    shorthand_cache: ShorthandsWithPropertyReferencesCache,
-}
+/// `keyframe_declarations` are the declarations of the keyframe, with the ones that should win
+/// first. The declarations from `style`'s rules below the animation origin are only considered to
+/// resolve the revert-like keywords.
+///
+/// `flags_to_reset` are the flags to remove from the style before cascading, so that the caller can
+/// tell whether the keyframe declarations set them.
+pub fn cascade_keyframe(
+    stylist: &Stylist,
+    style: &ComputedValues,
+    parent_style: Option<&ComputedValues>,
+    pseudo: Option<&PseudoElement>,
+    keyframe_declarations: &[&PropertyDeclaration],
+    guards: &StylesheetGuards,
+    flags_to_reset: ComputedValueFlags,
+    rule_cache_conditions: &mut RuleCacheConditions,
+    container_size_query: ContainerSizeQuery,
+    element_context: &dyn ElementContext,
+    tree_counting_caches: &mut TreeCountingCaches,
+) -> Arc<ComputedValues> {
+    let animations_level = CascadeLevel::new(CascadeOrigin::Animations);
+    let keyframe_priority = CascadePriority::new(
+        animations_level,
+        LayerOrder::root(),
+        RuleCascadeFlags::empty(),
+    );
+    let writing_mode = style.writing_mode;
 
-impl<'a> KeyframeCustomPropertiesBuilder<'a> {
-    /// Creates a new builder, seeding the substitution map with `base` (typically the element's
-    /// computed custom properties).
-    pub fn new(
-        stylist: &'a Stylist,
-        context: &mut computed::Context,
-        base: ComputedCustomProperties,
-    ) -> Self {
-        context.builder.substitution_functions =
-            ComputedSubstitutionFunctions::new(Some(base), None);
-        Self {
-            cascade: Cascade::new_for_custom_properties_only(stylist),
-            decls: Declarations::default(),
-            shorthand_cache: ShorthandsWithPropertyReferencesCache::default(),
+    let mut longhands = LonghandIdSet::default();
+    let mut custom_properties = Vec::new();
+    let mut needs_lower_declarations = false;
+    for decl in keyframe_declarations {
+        let keyword = match **decl {
+            PropertyDeclaration::CSSWideKeyword(ref d) => Some(d.keyword),
+            PropertyDeclaration::Custom(CustomDeclaration {
+                value: CustomDeclarationValue::CSSWideKeyword(k),
+                ..
+            }) => Some(k),
+            _ => None,
+        };
+        needs_lower_declarations |= keyword.is_some_and(|k| k.revert_kind().is_some());
+        match decl.id() {
+            PropertyDeclarationId::Longhand(id) => longhands.insert(id.to_physical(writing_mode)),
+            PropertyDeclarationId::Custom(name) => custom_properties.push(name),
         }
     }
 
-    /// Cascades a single custom-property declaration from the keyframe.
-    pub fn cascade(
-        &mut self,
-        context: &mut computed::Context,
-        declaration: &'a CustomDeclaration,
-        priority: CascadePriority,
-    ) {
-        self.cascade
-            .cascade_custom_property(context, declaration, priority);
+    // When reverting, the declarations from lower cascade levels apply, and if there aren't any, the
+    // property behaves like `unset`. The style builder starts with the values of `style`, so we
+    // reset the keyframe longhands below.
+    // If the keyframe declares custom properties, other custom properties of the element might
+    // depend on them, so we need to cascade all of them again. For the ones not declared in the
+    // keyframe, all the declarations that apply to the element are relevant, since their values
+    // in `style` are the context to resolve the keyframe against.
+    let cascade_custom_properties = !custom_properties.is_empty();
+    let lower_declarations = style
+        .rules
+        .as_ref()
+        .filter(|_| needs_lower_declarations || cascade_custom_properties)
+        .map(|rules| DeclarationIterator::new(rules, guards, pseudo))
+        .into_iter()
+        .flatten()
+        .filter(|(decl, priority)| {
+            let below_animations = priority.cascade_level() < animations_level;
+            match decl.id() {
+                PropertyDeclarationId::Longhand(id) => {
+                    needs_lower_declarations
+                        && below_animations
+                        && longhands.contains(id.to_physical(writing_mode))
+                },
+                PropertyDeclarationId::Custom(name) => {
+                    if custom_properties.contains(&name) {
+                        needs_lower_declarations && below_animations
+                    } else {
+                        cascade_custom_properties
+                    }
+                },
+            }
+        });
+    let declarations = keyframe_declarations
+        .iter()
+        .map(|decl| (*decl, keyframe_priority))
+        .chain(lower_declarations);
+
+    let mut context = computed::Context::new_for_animation(
+        StyleBuilder::for_derived_style(stylist.device(), Some(stylist), style, parent_style),
+        /* for_smil_animation = */ false,
+        stylist.quirks_mode(),
+        rule_cache_conditions,
+        container_size_query,
+        element_context,
+        tree_counting_caches,
+    );
+    context.builder.remove_flags(flags_to_reset);
+    // The cascade expects the builder to have the initial or inherited value of the properties it
+    // applies (and e.g. skips redundant CSS-wide keywords based on that).
+    for id in longhands.iter() {
+        context.builder.set_longhand_to_default(id);
     }
 
-    /// Resolves the cascaded custom properties into `context.builder.substitution_functions`.
-    pub fn build(
-        mut self,
-        context: &mut computed::Context,
-        attribute_tracker: &mut AttributeTracker,
-    ) {
-        self.cascade.apply_custom_and_prioritary_properties(
-            context,
-            &self.decls,
-            &mut self.shorthand_cache,
-            attribute_tracker,
-        );
-    }
+    let mut cascade = Cascade::new_for_keyframe(stylist, longhands.clone());
+    let mut decls = Declarations::default();
+    let mut shorthand_cache = ShorthandsWithPropertyReferencesCache::default();
+    let mut attribute_tracker = AttributeTracker::new(element_context);
+    // The custom properties of `style` are already in the builder, so we only need to cascade
+    // them (all of them, from scratch) if the keyframe declares any.
+    let custom = if cascade_custom_properties {
+        cascade.init_custom_properties(&mut context);
+        Some((&mut cascade, &mut context))
+    } else {
+        None
+    };
+    iter_declarations(declarations, &mut decls, custom);
+    cascade.apply_custom_and_prioritary_properties(
+        &mut context,
+        &decls,
+        &mut shorthand_cache,
+        &mut attribute_tracker,
+    );
+    cascade.apply_non_prioritary_properties(
+        &mut context,
+        &decls.longhand_declarations,
+        &mut shorthand_cache,
+        LonghandIdSet::late_group(),
+        &mut attribute_tracker,
+    );
+    cascade.finished_applying_properties(&mut context.builder);
+    context.builder.build()
 }
 
 pub(crate) struct Cascade<'a> {
@@ -821,6 +897,9 @@ pub(crate) struct Cascade<'a> {
     references_from_non_custom_properties: NonCustomReferenceMap<Vec<Arc<UnparsedValue>>>,
     /// Set of prioritary properties that have already been applied.
     ensured_prioritary: PrioritaryPropertyIdSet,
+    /// When cascading a keyframe on top of an existing style, the longhands of the keyframe. The
+    /// rest of the properties come from the existing style.
+    keyframe_longhands: Option<LonghandIdSet>,
 }
 
 impl<'a> Cascade<'a> {
@@ -840,12 +919,13 @@ impl<'a> Cascade<'a> {
             may_have_custom_property_cycles: false,
             ensured_prioritary: PrioritaryPropertyIdSet::default(),
             references_from_non_custom_properties: Default::default(),
+            keyframe_longhands: None,
         }
     }
 
-    /// Creates a `Cascade` for resolving custom properties outside of a full cascade (e.g. for
-    /// keyframes). The visited-style and position-try paths aren't reachable in this mode.
-    fn new_for_custom_properties_only(stylist: &'a Stylist) -> Self {
+    /// Creates a `Cascade` for cascading keyframe declarations on top of an existing style, see
+    /// `cascade_keyframe`. The visited-style and position-try paths aren't reachable in this mode.
+    fn new_for_keyframe(stylist: &'a Stylist, keyframe_longhands: LonghandIdSet) -> Self {
         Self {
             cascade_reparenting: CascadeReparenting::No,
             stylist,
@@ -857,6 +937,7 @@ impl<'a> Cascade<'a> {
             may_have_custom_property_cycles: false,
             ensured_prioritary: PrioritaryPropertyIdSet::default(),
             references_from_non_custom_properties: Default::default(),
+            keyframe_longhands: Some(keyframe_longhands),
         }
     }
 
@@ -1077,9 +1158,18 @@ impl<'a> Cascade<'a> {
 
     #[cold]
     fn recompute_zoom_dependent_inherited_lengths(&self, context: &mut computed::Context) {
-        debug_assert!(self.seen.longhands.contains(LonghandId::Zoom));
+        debug_assert!(
+            self.seen.longhands.contains(LonghandId::Zoom) || self.keyframe_longhands.is_some()
+        );
         for prop in LonghandIdSet::zoom_dependent_inherited_properties().iter() {
             if self.seen.longhands.contains(prop) {
+                continue;
+            }
+            if self
+                .keyframe_longhands
+                .as_ref()
+                .is_some_and(|longhands| !longhands.contains(prop))
+            {
                 continue;
             }
             let declaration = PropertyDeclaration::css_wide_keyword(prop, CSSWideKeyword::Inherit);

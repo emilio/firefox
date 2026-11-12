@@ -15,7 +15,7 @@ use crate::properties::{
         self, display::computed_value::T as Display,
         visibility::computed_value::T as Visibility,
     },
-    CSSWideKeyword, CustomDeclarationValue, LonghandId,
+    CSSWideKeyword, LonghandId,
     PropertyDeclaration, PropertyDeclarationId,
 };
 #[cfg(feature = "gecko")] use crate::properties::{
@@ -182,28 +182,6 @@ impl PartialEq for AnimationValue {
     }
 }
 
-/// The styles that the `revert`-like keywords roll back to when used in the animation origin.
-#[derive(Clone, Copy, Default)]
-pub struct AnimationRevertStyles<'a> {
-    /// The style that `revert` rolls back to, that is, the style computed only from the
-    /// user-agent and user rules.
-    pub revert: Option<&'a ComputedValues>,
-    /// The style that `revert-layer` and `revert-rule` roll back to, that is, the style without the
-    /// animation origin.
-    pub revert_layer: Option<&'a ComputedValues>,
-}
-
-impl<'a> AnimationRevertStyles<'a> {
-    /// Returns the style that the given keyword rolls back to, if any.
-    fn for_keyword(&self, keyword: CSSWideKeyword) -> Option<&'a ComputedValues> {
-        match keyword {
-            CSSWideKeyword::Revert => self.revert,
-            CSSWideKeyword::RevertLayer | CSSWideKeyword::RevertRule => self.revert_layer,
-            CSSWideKeyword::Initial | CSSWideKeyword::Inherit | CSSWideKeyword::Unset => None,
-        }
-    }
-}
-
 impl AnimationValue {
     /// Returns the longhand id this animated value corresponds to.
     #[inline]
@@ -278,15 +256,11 @@ impl AnimationValue {
     }
 
     /// Construct an AnimationValue from a property declaration.
-    ///
-    /// `revert_styles` are the styles that the `revert`-like keywords roll back to. If they're not
-    /// provided, the keywords behave like `unset`.
     pub fn from_declaration(
         decl: &PropertyDeclaration,
         context: &mut Context,
         style: &ComputedValues,
         initial: &ComputedValues,
-        revert_styles: &AnimationRevertStyles,
         attribute_tracker: &mut AttributeTracker,
     ) -> Option<Self> {
         use super::PropertyDeclarationVariantRepr;
@@ -340,21 +314,19 @@ impl AnimationValue {
             }
             % endfor
             PropertyDeclaration::CSSWideKeyword(ref declaration) => {
-                let id = declaration.id.to_physical(context.builder.writing_mode);
-                if let Some(reverted) = revert_styles.for_keyword(declaration.keyword) {
-                    return AnimationValue::from_computed_values(
-                        PropertyDeclarationId::Longhand(id),
-                        reverted,
-                    );
-                }
-                match id {
+                match declaration.id.to_physical(context.builder.writing_mode) {
                     // We put all the animatable properties first in the hopes
                     // that it might increase match locality.
                     % for prop in data.longhands:
                     % if prop.animatable and not prop.logical:
                     LonghandId::${prop.camel_case} => {
-                        // The revert-like keywords behave like `unset` if we don't have the
-                        // style they roll back to.
+                        // FIXME(emilio, bug 1533327): I think revert (and
+                        // revert-layer) handling is not fine here, but what to
+                        // do instead?
+                        //
+                        // Seems we'd need the computed value as if it was
+                        // revert, somehow. Treating it as `unset` seems fine
+                        // for now...
                         let style_struct = match declaration.keyword {
                             % if not prop.style_struct.inherited:
                             CSSWideKeyword::Revert |
@@ -422,19 +394,10 @@ impl AnimationValue {
                     context,
                     style,
                     initial,
-                    revert_styles,
                     attribute_tracker,
                 )
             },
             PropertyDeclaration::Custom(ref declaration) => {
-                if let CustomDeclarationValue::CSSWideKeyword(keyword) = declaration.value {
-                    if let Some(reverted) = revert_styles.for_keyword(keyword) {
-                        return AnimationValue::from_computed_values(
-                            PropertyDeclarationId::Custom(&declaration.name),
-                            reverted,
-                        );
-                    }
-                }
                 AnimationValue::Custom(CustomAnimatedValue::from_declaration(
                     declaration,
                     context,

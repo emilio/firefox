@@ -143,9 +143,11 @@ test(() => {
   addAnim.pause();
   addAnim.currentTime = 500;
 
+  // The keyframes of the base animation are invalid at computed-value time,
+  // so they compute to the initial value, which the additive animation adds to.
   assert_equals(
     getComputedStyle(target).getPropertyValue(name),
-    "translateX(250px) scale(3.5)"
+    "translateX(100px) scale(2) translateX(250px) scale(3.5)"
   );
 
   addAnim.cancel();
