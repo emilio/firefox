@@ -113,10 +113,10 @@ class EffectCompositor {
   // can be re-resolved to computed values.
   //
   // If aPrecomputed is non-null, only the effects listed there are updated.
-  void UpdateEffectProperties(const ComputedStyle* aStyle,
-                              dom::Element* aElement,
-                              const PseudoStyleRequest& aPseudoRequest,
-                              PrecomputedEffectProperties* aPrecomputed);
+  void UpdateEffectProperties(
+      const ComputedStyle* aStyle, dom::Element* aElement,
+      const PseudoStyleRequest& aPseudoRequest,
+      nsTArray<PrecomputedEffectProperties>* aPrecomputed);
 
   // Get the animation rule for the appropriate level of the cascade for
   // a (pseudo-)element. Called from the Servo side.

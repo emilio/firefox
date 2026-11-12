@@ -28,6 +28,7 @@
 #include "mozilla/Preferences.h"
 #include "mozilla/ReflowInput.h"
 #include "mozilla/RestyleManager.h"
+#include "mozilla/ScopeExit.h"
 #include "mozilla/ServoBindings.h"
 #include "mozilla/ServoElementSnapshot.h"
 #include "mozilla/ServoTraversalStatistics.h"
@@ -493,11 +494,18 @@ bool Gecko_StyleViewTimelinesEquals(
 void Gecko_UpdateAnimations(
     const Element* aElement, const ComputedStyle* aOldComputedData,
     const ComputedStyle* aComputedData, UpdateAnimationsTasks aTasks,
-    PrecomputedEffectProperties* aPrecomputedEffectProperties) {
+    nsTArray<PrecomputedEffectProperties>* aPrecomputedEffectProperties) {
   MOZ_ASSERT(NS_IsMainThread());
   MOZ_ASSERT(aElement);
-  UniquePtr<PrecomputedEffectProperties> precomputedEffectProperties(
-      aPrecomputedEffectProperties);
+  // The style system can't destroy the precomputed properties, so make sure
+  // they're cleared if we return early.
+  auto clearPrecomputed = MakeScopeExit([&] {
+    if (aPrecomputedEffectProperties) {
+      for (PrecomputedEffectProperties& entry : *aPrecomputedEffectProperties) {
+        entry.mProperties.Clear();
+      }
+    }
+  });
 
   if (!aElement->IsInComposedDoc()) {
     return;
@@ -564,7 +572,7 @@ void Gecko_UpdateAnimations(
   if (aTasks & UpdateAnimationsTasks::EffectProperties) {
     presContext->EffectCompositor()->UpdateEffectProperties(
         aComputedData, const_cast<Element*>(element), pseudoRequest,
-        precomputedEffectProperties.get());
+        aPrecomputedEffectProperties);
   }
 
   if (aTasks & UpdateAnimationsTasks::CascadeResults) {
@@ -612,33 +620,24 @@ bool Gecko_ElementHasAnimations(const Element* aElement) {
   return !!EffectSet::Get(element, pseudo);
 }
 
-PrecomputedEffectProperties* Gecko_AnimationEffectPropertiesNeedUpdate(
-    const Element* aElement, const ComputedStyle* aNewStyle) {
+bool Gecko_AnimationEffectPropertiesNeedUpdate(
+    const Element* aElement, const ComputedStyle* aNewStyle,
+    nsTArray<PrecomputedEffectProperties>* aResult) {
   MOZ_ASSERT(aNewStyle);
   const auto [element, pseudo] = AnimationUtils::GetElementPseudoPair(aElement);
   EffectSet* effectSet = EffectSet::Get(element, pseudo);
   if (!effectSet) {
-    return nullptr;
+    return false;
   }
-  UniquePtr<PrecomputedEffectProperties> result;
+  bool needsUpdate = false;
   for (const KeyframeEffect* effect : *effectSet) {
-    Maybe<nsTArray<AnimationProperty>> properties;
-    bool dependsOnStyle = true;
-    if (!effect->PropertiesNeedUpdate(*aNewStyle, properties, dependsOnStyle)) {
-      continue;
+    PrecomputedEffectProperties entry;
+    if (effect->PropertiesNeedUpdate(*aNewStyle, entry)) {
+      needsUpdate = true;
+      aResult->AppendElement(std::move(entry));
     }
-    if (!result) {
-      result = std::make_unique<PrecomputedEffectProperties>();
-    }
-    result->mEntries.AppendElement(PrecomputedEffectProperties::Entry{
-        effect, std::move(properties), dependsOnStyle});
   }
-  return result.release();
-}
-
-void Gecko_DestroyPrecomputedEffectProperties(
-    PrecomputedEffectProperties* aProperties) {
-  delete aProperties;
+  return needsUpdate;
 }
 
 bool Gecko_ElementHasCSSAnimations(const Element* aElement) {

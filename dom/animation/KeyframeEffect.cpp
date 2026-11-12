@@ -19,6 +19,7 @@
 #include "mozilla/KeyframeUtils.h"
 #include "mozilla/LayerAnimationInfo.h"
 #include "mozilla/LookAndFeel.h"  // For LookAndFeel::GetInt
+#include "mozilla/PrecomputedEffectProperties.h"
 #include "mozilla/PresShell.h"
 #include "mozilla/PresShellInlines.h"
 #include "mozilla/SVGObserverUtils.h"
@@ -517,12 +518,11 @@ void KeyframeEffect::UpdateBaseStyle(const ComputedStyle* aStyle) {
 }
 
 bool KeyframeEffect::PropertiesNeedUpdate(
-    const ComputedStyle& aStyle,
-    Maybe<nsTArray<AnimationProperty>>& aNewProperties,
-    bool& aDependsOnStyle) const {
+    const ComputedStyle& aStyle, PrecomputedEffectProperties& aResult) const {
   if (!mPropertiesDependOnStyle) {
     return false;
   }
+  aResult.mEffect = this;
   // The base values are computed from the base style, which can't be computed
   // from here.
   if (!mBaseValues.IsEmpty() || !mTarget) {
@@ -535,13 +535,15 @@ bool KeyframeEffect::PropertiesNeedUpdate(
       KeyframeUtils::GetAnimationPropertiesFromKeyframes(
           keyframes, mTarget.mElement, mTarget.mPseudoRequest, &aStyle,
           mEffectOptions.mComposite,
-          mAnimation ? mAnimation->GetTimeline() : nullptr, aDependsOnStyle);
+          mAnimation ? mAnimation->GetTimeline() : nullptr,
+          aResult.mDependsOnStyle);
   // Note that if the properties didn't change, whether we need base values
   // didn't change either.
   if (properties == mProperties) {
     return false;
   }
-  aNewProperties.emplace(std::move(properties));
+  aResult.mProperties = std::move(properties);
+  aResult.mHasProperties = true;
   return true;
 }
 

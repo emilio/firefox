@@ -43,6 +43,7 @@ struct TimingParams;
 class EffectSet;
 class ComputedStyle;
 class PresShell;
+struct PrecomputedEffectProperties;
 
 namespace dom {
 class Element;
@@ -308,15 +309,13 @@ class KeyframeEffect : public AnimationEffect {
   // Whether mProperties or mBaseValues may change if they were rebuilt with
   // aStyle as the new style of the target, assuming that its effective zoom
   // didn't change, and that there were no global style changes (which are
-  // handled by ForGlobalStyleChanges traversals). If they do and the new
-  // properties could be computed, they're returned in aNewProperties, along
-  // with whether they depend on the style, so that they can be passed to
-  // UpdateProperties later.
+  // handled by ForGlobalStyleChanges traversals). If they do, aResult is
+  // filled with the new properties, if they could be computed, so that they
+  // can be passed to UpdateProperties later.
   //
   // This is called from style worker threads, so it can't mutate any state.
   bool PropertiesNeedUpdate(const ComputedStyle& aStyle,
-                            Maybe<nsTArray<AnimationProperty>>& aNewProperties,
-                            bool& aDependsOnStyle) const;
+                            PrecomputedEffectProperties& aResult) const;
 
   enum class MatchForCompositor {
     // This animation matches and should run on the compositor if possible.

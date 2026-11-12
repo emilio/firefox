@@ -74,6 +74,7 @@ use std::cell::{Cell, UnsafeCell};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{fmt, mem, ptr};
+use thin_vec::ThinVec;
 
 #[inline]
 fn elements_with_id<'a, 'le>(
@@ -743,23 +744,20 @@ impl<'a> Iterator for GeckoChildrenIterator<'a> {
 /// The effects of an element whose properties need to be updated, computed from a style worker
 /// thread so that the main thread doesn't need to compute them again. See
 /// Gecko_AnimationEffectPropertiesNeedUpdate.
-pub struct PrecomputedEffectProperties(ptr::NonNull<structs::PrecomputedEffectProperties>);
+pub struct PrecomputedEffectProperties(ThinVec<structs::PrecomputedEffectProperties>);
 
 // This is only created during the traversal, and then consumed by the sequential task of the
 // element on the main thread.
 unsafe impl Send for PrecomputedEffectProperties {}
 
-impl PrecomputedEffectProperties {
-    fn into_raw(self) -> *mut structs::PrecomputedEffectProperties {
-        let ptr = self.0.as_ptr();
-        std::mem::forget(self);
-        ptr
-    }
-}
-
 impl Drop for PrecomputedEffectProperties {
     fn drop(&mut self) {
-        unsafe { bindings::Gecko_DestroyPrecomputedEffectProperties(self.0.as_ptr()) }
+        // We can't run the destructors of the properties, they're left empty by
+        // Gecko_UpdateAnimations.
+        debug_assert!(
+            self.0.iter().all(|entry| entry.mProperties.is_empty()),
+            "Precomputed effect properties should've been consumed"
+        );
     }
 }
 
@@ -1612,7 +1610,7 @@ impl<'le> TElement for GeckoElement<'le> {
         &self,
         before_change_style: Option<Arc<ComputedValues>>,
         tasks: UpdateAnimationsTasks,
-        precomputed_effect_properties: Option<PrecomputedEffectProperties>,
+        mut precomputed_effect_properties: Option<PrecomputedEffectProperties>,
     ) {
         // We have to update animations even if the element has no computed
         // style since it means the element is in a display:none subtree, we
@@ -1631,7 +1629,9 @@ impl<'le> TElement for GeckoElement<'le> {
                 before_change_values,
                 computed_values_opt,
                 tasks.bits(),
-                precomputed_effect_properties.map_or(ptr::null_mut(), |p| p.into_raw()),
+                precomputed_effect_properties
+                    .as_mut()
+                    .map_or(ptr::null_mut(), |p| &mut p.0),
             );
         }
     }
@@ -1645,13 +1645,15 @@ impl<'le> TElement for GeckoElement<'le> {
         &self,
         new_style: &ComputedValues,
     ) -> Option<PrecomputedEffectProperties> {
-        let properties = unsafe {
+        let mut properties = PrecomputedEffectProperties(ThinVec::new());
+        let needs_update = unsafe {
             bindings::Gecko_AnimationEffectPropertiesNeedUpdate(
                 self.0,
                 new_style.as_gecko_computed_style(),
+                &mut properties.0,
             )
         };
-        ptr::NonNull::new(properties).map(PrecomputedEffectProperties)
+        needs_update.then_some(properties)
     }
 
     fn has_css_animations(&self, _: &SharedStyleContext, _: Option<PseudoElement>) -> bool {

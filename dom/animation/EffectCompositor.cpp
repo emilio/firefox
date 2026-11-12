@@ -301,7 +301,7 @@ void EffectCompositor::PostRestyleForThrottledAnimations() {
 void EffectCompositor::UpdateEffectProperties(
     const ComputedStyle* aStyle, Element* aElement,
     const PseudoStyleRequest& aPseudoRequest,
-    PrecomputedEffectProperties* aPrecomputed) {
+    nsTArray<PrecomputedEffectProperties>* aPrecomputed) {
   EffectSet* effectSet = EffectSet::Get(aElement, aPseudoRequest);
   if (!effectSet) {
     return;
@@ -312,12 +312,12 @@ void EffectCompositor::UpdateEffectProperties(
       effect->UpdateProperties(aStyle);
       continue;
     }
-    for (PrecomputedEffectProperties::Entry& entry : aPrecomputed->mEntries) {
+    for (PrecomputedEffectProperties& entry : *aPrecomputed) {
       if (entry.mEffect != effect) {
         continue;
       }
-      if (entry.mProperties) {
-        effect->UpdateProperties(aStyle, entry.mProperties.extract(),
+      if (entry.mHasProperties) {
+        effect->UpdateProperties(aStyle, std::move(entry.mProperties),
                                  entry.mDependsOnStyle);
       } else {
         effect->UpdateProperties(aStyle);

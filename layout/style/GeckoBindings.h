@@ -226,13 +226,14 @@ bool Gecko_StyleViewTimelinesEquals(
     const nsStyleAutoArray<mozilla::StyleViewTimeline>*,
     const nsStyleAutoArray<mozilla::StyleViewTimeline>*);
 
-// Takes ownership of aPrecomputedEffectProperties, if non-null.
-void Gecko_UpdateAnimations(
-    const mozilla::dom::Element* aElementOrPseudo,
-    const mozilla::ComputedStyle* aOldComputedValues,
-    const mozilla::ComputedStyle* aComputedValues,
-    mozilla::UpdateAnimationsTasks aTasks,
-    mozilla::PrecomputedEffectProperties* aPrecomputedEffectProperties);
+// aPrecomputedEffectProperties, if non-null, comes from
+// Gecko_AnimationEffectPropertiesNeedUpdate.
+void Gecko_UpdateAnimations(const mozilla::dom::Element* aElementOrPseudo,
+                            const mozilla::ComputedStyle* aOldComputedValues,
+                            const mozilla::ComputedStyle* aComputedValues,
+                            mozilla::UpdateAnimationsTasks aTasks,
+                            nsTArray<mozilla::PrecomputedEffectProperties>*
+                                aPrecomputedEffectProperties);
 
 // Runs the named timeline lookups that Gecko_UpdateAnimations() deferred.
 // Called by the traversal of aRoot's subtree once its sequential tasks have
@@ -242,15 +243,13 @@ void Gecko_FlushPendingNamedTimelineUpdates(const mozilla::dom::Element* aRoot);
 size_t Gecko_GetAnimationEffectCount(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasAnimations(const mozilla::dom::Element* aElementOrPseudo);
-// Returns the effects of the element whose properties would change with its new
-// style (see KeyframeEffect::PropertiesNeedUpdate), or null if there are none.
-// The result must be passed to Gecko_UpdateAnimations or
-// Gecko_DestroyPrecomputedEffectProperties.
-mozilla::PrecomputedEffectProperties* Gecko_AnimationEffectPropertiesNeedUpdate(
+// Returns whether the properties of any of the effects of the element would
+// change with its new style (see KeyframeEffect::PropertiesNeedUpdate), and
+// appends those effects to aResult.
+bool Gecko_AnimationEffectPropertiesNeedUpdate(
     const mozilla::dom::Element* aElementOrPseudo,
-    const mozilla::ComputedStyle* aNewStyle);
-void Gecko_DestroyPrecomputedEffectProperties(
-    mozilla::PrecomputedEffectProperties*);
+    const mozilla::ComputedStyle* aNewStyle,
+    nsTArray<mozilla::PrecomputedEffectProperties>* aResult);
 bool Gecko_ElementHasCSSAnimations(
     const mozilla::dom::Element* aElementOrPseudo);
 bool Gecko_ElementHasCSSTransitions(
