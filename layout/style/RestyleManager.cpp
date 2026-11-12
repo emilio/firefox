@@ -2547,6 +2547,10 @@ void RestyleManager::PostRestyleEventForAnimations(
 
 void RestyleManager::RebuildAllStyleData(nsChangeHint aExtraHint,
                                          RestyleHint aRestyleHint) {
+  // This can change which @keyframes rules apply (e.g. if they're inside an
+  // @media rule), or the computed keyframe values.
+  NextRestyleIsForGlobalStyleChanges();
+
   // NOTE(emilio): The semantics of these methods are quite funny, in the sense
   // that we're not supposed to need to rebuild the actual stylist data.
   //
@@ -3305,8 +3309,8 @@ void RestyleManager::DoProcessPendingRestyles(ServoTraversalFlags aFlags) {
     ++mAnimationGeneration;
   }
 
-  if (mRestyleForCSSRuleChanges) {
-    aFlags |= ServoTraversalFlags::ForCSSRuleChanges;
+  if (mRestyleForGlobalStyleChanges) {
+    aFlags |= ServoTraversalFlags::ForGlobalStyleChanges;
   }
 
   while (styleSet->StyleDocument(aFlags)) {
@@ -3423,7 +3427,7 @@ void RestyleManager::DoProcessPendingRestyles(ServoTraversalFlags aFlags) {
   styleSet->AssertTreeIsClean();
 
   mHaveNonAnimationRestyles = false;
-  mRestyleForCSSRuleChanges = false;
+  mRestyleForGlobalStyleChanges = false;
   mInStyleRefresh = false;
 
   // Now that everything has settled, see if we have enough free rule nodes in

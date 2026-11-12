@@ -310,7 +310,9 @@ class RestyleManager {
   void PostRestyleEventForAnimations(dom::Element*, const PseudoStyleRequest&,
                                      RestyleHint);
 
-  void NextRestyleIsForCSSRuleChanges() { mRestyleForCSSRuleChanges = true; }
+  void NextRestyleIsForGlobalStyleChanges() {
+    mRestyleForGlobalStyleChanges = true;
+  }
 
   void RebuildAllStyleData(nsChangeHint aExtraHint, RestyleHint);
 
@@ -553,13 +555,15 @@ class RestyleManager {
   // creation sequence will be correct.
   bool mHaveNonAnimationRestyles = false;
 
-  // Set to true when posting restyle events triggered by CSS rule changes.
-  // This flag is cleared once ProcessPendingRestyles has completed.
-  // When we process a traversal all descendants elements of the document
-  // triggered by CSS rule changes, we will need to update all elements with
-  // CSS animations.  We propagate TraversalRestyleBehavior::ForCSSRuleChanges
-  // to traversal function if this flag is set.
-  bool mRestyleForCSSRuleChanges = false;
+  // Set to true when posting restyle events triggered by CSS rule changes or
+  // other global changes that can affect computed values (see
+  // RebuildAllStyleData). This flag is cleared once ProcessPendingRestyles has
+  // completed. When we process such a traversal, we need to update all
+  // animations of the restyled elements, since @keyframes rules or the
+  // computed keyframe values may have changed. We propagate
+  // ServoTraversalFlags::ForGlobalStyleChanges to the traversal if this flag
+  // is set.
+  bool mRestyleForGlobalStyleChanges = false;
 
   // Set to true when a highlight pseudo-element (::selection, ::highlight,
   // ::target-text) style is invalidated during the restyle. These pseudos have

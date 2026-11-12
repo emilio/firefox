@@ -38,8 +38,9 @@ enum class LazyComputeBehavior {
 // Various flags for the servo traversal.
 enum class ServoTraversalFlags : uint32_t {
   Empty = 0,
-  // Traverses as normal mode but tries to update all CSS animations.
-  ForCSSRuleChanges = 1 << 1,
+  // Traverses as normal mode but tries to update all animations, because CSS
+  // rules or other global style data changed.
+  ForGlobalStyleChanges = 1 << 1,
   // A traversal that isn't followed by a post-traversal (e.g. when styling a
   // new subtree during frame construction), so it doesn't accumulate damage,
   // handle snapshots, or leave restyle state behind.

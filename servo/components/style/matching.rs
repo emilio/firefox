@@ -239,9 +239,9 @@ trait PrivateMatchMethods: TElement {
         let keyframes_could_have_changed = context
             .shared
             .traversal_flags
-            .contains(TraversalFlags::ForCSSRuleChanges);
+            .contains(TraversalFlags::ForGlobalStyleChanges);
 
-        // If the traversal is triggered due to changes in CSS rules changes, we
+        // If the traversal is triggered due to CSS rule changes or other global changes, we
         // need to try to update all CSS animations on the element if the
         // element has or will have CSS animation style regardless of whether
         // the animation is running or not.

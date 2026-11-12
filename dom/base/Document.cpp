@@ -8277,7 +8277,7 @@ void Document::ApplicableStylesChanged(bool aKnownInShadowTree) {
     // Only document style sheets can contain the @view-transition rule.
     OutboundViewTransitionRulesChanged();
   }
-  pc->RestyleManager()->NextRestyleIsForCSSRuleChanges();
+  pc->RestyleManager()->NextRestyleIsForGlobalStyleChanges();
 }
 
 void Document::RemoveStyleSheetFromStyleSets(StyleSheet& aSheet) {

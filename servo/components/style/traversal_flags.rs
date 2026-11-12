@@ -12,9 +12,10 @@ bitflags! {
     /// Flags that control the traversal process.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct TraversalFlags: u32 {
-        /// Traverse and update all elements with CSS animations since
-        /// @keyframes rules may have changed. Triggered by CSS rule changes.
-        const ForCSSRuleChanges = 1 << 1;
+        /// Traverse and update all elements with animations since @keyframes rules or computed
+        /// keyframe values may have changed. Triggered by CSS rule changes, or other global
+        /// changes like device changes.
+        const ForGlobalStyleChanges = 1 << 1;
         /// A traversal that isn't followed by a post-traversal (e.g. when styling a new subtree
         /// during frame construction), so it doesn't accumulate damage, handle snapshots, or leave
         /// restyle state behind.
@@ -50,7 +51,7 @@ pub fn assert_traversal_flags_match() {
     }
 
     check_traversal_flags! {
-        ServoTraversalFlags_ForCSSRuleChanges => TraversalFlags::ForCSSRuleChanges,
+        ServoTraversalFlags_ForGlobalStyleChanges => TraversalFlags::ForGlobalStyleChanges,
         ServoTraversalFlags_Forgetful => TraversalFlags::Forgetful,
         ServoTraversalFlags_ParallelTraversal => TraversalFlags::ParallelTraversal,
         ServoTraversalFlags_FlushThrottledAnimations => TraversalFlags::FlushThrottledAnimations,

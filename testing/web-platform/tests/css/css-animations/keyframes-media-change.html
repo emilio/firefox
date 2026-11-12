@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>CSS Animations: @keyframes rules inside @media rules respond to media changes</title>
+<link rel="help" href="https://drafts.csswg.org/css-animations/#keyframes">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<iframe id="frame" style="width: 100px; height: 100px" srcdoc="
+<style>
+  @media (max-width: 200px) {
+    @keyframes anim { from, to { margin-left: 10px } }
+  }
+  @media (min-width: 201px) {
+    @keyframes anim { from, to { margin-left: 20px } }
+  }
+  #target { animation: anim 100s paused }
+</style>
+<div id=target></div>
+"></iframe>
+<script>
+promise_test(async t => {
+  const frame = document.getElementById("frame");
+  if (!frame.contentDocument || frame.contentDocument.readyState != "complete" ||
+      !frame.contentDocument.getElementById("target")) {
+    await new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+  }
+  const win = frame.contentWindow;
+  const target = frame.contentDocument.getElementById("target");
+  assert_equals(win.getComputedStyle(target).marginLeft, "10px");
+
+  frame.style.width = "300px";
+  assert_equals(win.getComputedStyle(target).marginLeft, "20px");
+
+  frame.style.width = "100px";
+  assert_equals(win.getComputedStyle(target).marginLeft, "10px");
+}, "Running animations use the @keyframes rule that applies after a media change");
+</script>

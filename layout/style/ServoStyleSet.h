@@ -299,9 +299,9 @@ class ServoStyleSet {
    * This will traverse all of the document's style roots (that is, its document
    * element, and the roots of the document-level native anonymous content).
    *
-   * We specify |ForCSSRuleChanges| to try to update all CSS animations
-   * when we call this function due to CSS rule changes since @keyframes rules
-   * may have changed.
+   * We specify |ForGlobalStyleChanges| to try to update all animations
+   * when we call this function due to CSS rule changes or other global changes,
+   * since @keyframes rules or the computed keyframe values may have changed.
    *
    * Returns true if a post-traversal is required.
    */
