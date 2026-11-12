@@ -502,6 +502,29 @@ void KeyframeEffect::UpdateBaseStyle(const ComputedStyle* aStyle) {
   }
 }
 
+bool KeyframeEffect::PropertiesNeedUpdate(const ComputedStyle& aStyle) const {
+  if (!mPropertiesDependOnStyle) {
+    return false;
+  }
+  // The base values are computed from the base style, which can't be computed
+  // from here.
+  if (!mBaseValues.IsEmpty() || !mTarget) {
+    return true;
+  }
+  nsTArray<Keyframe> computedKeyframes;
+  const nsTArray<Keyframe>& keyframes =
+      GetComputedKeyframes(computedKeyframes) ? computedKeyframes : mKeyframes;
+  bool dependsOnStyle = true;
+  const nsTArray<AnimationProperty> properties =
+      KeyframeUtils::GetAnimationPropertiesFromKeyframes(
+          keyframes, mTarget.mElement, mTarget.mPseudoRequest, &aStyle,
+          mEffectOptions.mComposite,
+          mAnimation ? mAnimation->GetTimeline() : nullptr, dependsOnStyle);
+  // Note that if the properties didn't change, whether we need base values
+  // didn't change either.
+  return properties != mProperties;
+}
+
 void KeyframeEffect::RecordStyleDependency(bool aPropertiesDependOnStyle) {
   mPropertiesDependOnStyle = aPropertiesDependOnStyle || !mBaseValues.IsEmpty();
 }

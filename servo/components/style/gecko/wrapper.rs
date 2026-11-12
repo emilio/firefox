@@ -1616,8 +1616,13 @@ impl<'le> TElement for GeckoElement<'le> {
         self.has_any_animation()
     }
 
-    fn animation_effect_properties_may_depend_on_style(&self) -> bool {
-        unsafe { bindings::Gecko_AnimationEffectPropertiesMayDependOnStyle(self.0) }
+    fn animation_effect_properties_need_update(&self, new_style: &ComputedValues) -> bool {
+        unsafe {
+            bindings::Gecko_AnimationEffectPropertiesNeedUpdate(
+                self.0,
+                new_style.as_gecko_computed_style(),
+            )
+        }
     }
 
     fn has_css_animations(&self, _: &SharedStyleContext, _: Option<PseudoElement>) -> bool {

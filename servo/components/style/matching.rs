@@ -473,7 +473,7 @@ trait PrivateMatchMethods: TElement {
                                 .flags
                                 .intersects(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE)
                 })
-                || self.animation_effect_properties_may_depend_on_style();
+                || self.animation_effect_properties_need_update(new_style);
             if needs_effect_properties_update {
                 tasks.insert(UpdateAnimationsTasks::EFFECT_PROPERTIES);
             }

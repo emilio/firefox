@@ -748,10 +748,10 @@ pub trait TElement:
     /// or are scheduled to do so in the future.
     fn has_animations(&self, context: &SharedStyleContext) -> bool;
 
-    /// Returns whether the computed properties of the animation effects of this element may change
-    /// if its style changes, other than its effective zoom.
+    /// Returns whether the computed properties of the animation effects of this element would change
+    /// with the given new style, assuming its effective zoom didn't change.
     #[cfg(feature = "gecko")]
-    fn animation_effect_properties_may_depend_on_style(&self) -> bool;
+    fn animation_effect_properties_need_update(&self, new_style: &ComputedValues) -> bool;
 
     /// Returns true if the element has a CSS animation. The `context` and `pseudo_element`
     /// arguments are only used by Servo, since it stores animations globally and pseudo-elements

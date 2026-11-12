@@ -349,12 +349,13 @@ class KeyframeEffect : public AnimationEffect {
 
   void UpdateBaseStyle(const ComputedStyle* aStyle);
 
-  // Whether mProperties or mBaseValues may change if the style of the target
-  // changes, other than its effective zoom, and other than global style
-  // changes (which are handled by ForGlobalStyleChanges traversals).
+  // Whether mProperties or mBaseValues may change if they were rebuilt with
+  // aStyle as the new style of the target, assuming that its effective zoom
+  // didn't change, and that there were no global style changes (which are
+  // handled by ForGlobalStyleChanges traversals).
   //
-  // This is called from style worker threads.
-  bool PropertiesMayDependOnStyle() const { return mPropertiesDependOnStyle; }
+  // This is called from style worker threads, so it can't mutate any state.
+  bool PropertiesNeedUpdate(const ComputedStyle& aStyle) const;
 
   enum class MatchForCompositor {
     // This animation matches and should run on the compositor if possible.

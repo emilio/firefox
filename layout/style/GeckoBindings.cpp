@@ -608,14 +608,16 @@ bool Gecko_ElementHasAnimations(const Element* aElement) {
   return !!EffectSet::Get(element, pseudo);
 }
 
-bool Gecko_AnimationEffectPropertiesMayDependOnStyle(const Element* aElement) {
+bool Gecko_AnimationEffectPropertiesNeedUpdate(const Element* aElement,
+                                               const ComputedStyle* aNewStyle) {
+  MOZ_ASSERT(aNewStyle);
   const auto [element, pseudo] = AnimationUtils::GetElementPseudoPair(aElement);
   EffectSet* effectSet = EffectSet::Get(element, pseudo);
   if (!effectSet) {
     return false;
   }
   for (const KeyframeEffect* effect : *effectSet) {
-    if (effect->PropertiesMayDependOnStyle()) {
+    if (effect->PropertiesNeedUpdate(*aNewStyle)) {
       return true;
     }
   }
