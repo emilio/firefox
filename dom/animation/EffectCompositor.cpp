@@ -305,11 +305,6 @@ void EffectCompositor::UpdateEffectProperties(
     return;
   }
 
-  // Style context (Gecko) or computed values (Stylo) change might cause CSS
-  // cascade level, e.g removing !important, so we should update the cascading
-  // result.
-  effectSet->MarkCascadeNeedsUpdate();
-
   for (KeyframeEffect* effect : *effectSet) {
     effect->UpdateProperties(aStyle);
   }

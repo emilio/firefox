@@ -382,6 +382,10 @@ class KeyframeEffect : public AnimationEffect {
   void MaybeUpdateKeyframeComputedOffsets(const AnimationTimeline* aTimelne,
                                           const AnimationRange& aRange);
 
+  // A wrapper for marking cascade update according to the current
+  // target and its effectSet.
+  void MarkCascadeNeedsUpdate();
+
  protected:
   ~KeyframeEffect() override = default;
 
@@ -425,10 +429,6 @@ class KeyframeEffect : public AnimationEffect {
     None,
   };
   already_AddRefed<const ComputedStyle> GetTargetComputedStyle(Flush) const;
-
-  // A wrapper for marking cascade update according to the current
-  // target and its effectSet.
-  void MarkCascadeNeedsUpdate();
 
   void EnsureBaseStyles(const ComputedStyle* aComputedValues,
                         const nsTArray<AnimationProperty>& aProperties,

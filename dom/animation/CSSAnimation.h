@@ -80,11 +80,19 @@ class CSSAnimation final : public Animation {
 
   void SetAnimationIndex(uint64_t aIndex) {
     MOZ_ASSERT(IsTiedToMarkup());
-    if (IsRelevant() && mAnimationIndex != aIndex) {
+    if (mAnimationIndex == aIndex) {
+      return;
+    }
+    if (IsRelevant()) {
       MutationObservers::NotifyAnimationChanged(this);
       PostUpdate();
     }
     mAnimationIndex = aIndex;
+    // The composite order changed.
+    if (KeyframeEffect* effect =
+            GetEffect() ? GetEffect()->AsKeyframeEffect() : nullptr) {
+      effect->MarkCascadeNeedsUpdate();
+    }
   }
 
   // Sets the owning element which is used for determining the composite
